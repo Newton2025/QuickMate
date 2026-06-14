@@ -1,0 +1,56 @@
+import { toast } from "sonner";
+import { Phone, MessageSquare, ChevronRight, LifeBuoy } from "lucide-react";
+import { Card } from "@/layouts/PartnerLayout";
+
+const faqs = [
+  { q: "How do I accept job requests?", a: "Go to Job Requests, review the details, and tap Accept. You'll get the customer's OTP to share on arrival." },
+  { q: "How do I get paid?", a: "Earnings are credited to your bank account within 24 hours of job completion." },
+  { q: "How do I report an issue with a customer?", a: "Use the Report Issue button during an active job or contact our support team directly." },
+  { q: "How can I improve my rating?", a: "Arrive on time, communicate clearly, do quality work, and be professional. Customers can rate you after each job." },
+];
+
+export default function PartnerSupport() {
+  return (
+    <div className="max-w-3xl mx-auto space-y-6">
+      <div><h1 className="text-2xl font-bold">Help & Support</h1><p className="text-sm text-muted-foreground">We're here to help you.</p></div>
+
+      <div className="grid grid-cols-2 gap-4">
+        {[
+          { icon: Phone, label: "Call Us", sub: "+91 1800-XXX-XXXX", action: () => toast.message("Calling support...") },
+          { icon: MessageSquare, label: "Live Chat", sub: "Chat with an agent", action: () => toast.message("Opening live chat...") },
+        ].map((c) => (
+          <button key={c.label} onClick={c.action} className="p-5 rounded-2xl border border-border bg-card hover:border-primary transition flex items-center gap-3">
+            <div className="w-12 h-12 rounded-full bg-accent flex items-center justify-center"><c.icon className="w-5 h-5 text-primary" /></div>
+            <div className="text-left"><div className="font-semibold">{c.label}</div><div className="text-xs text-muted-foreground">{c.sub}</div></div>
+          </button>
+        ))}
+      </div>
+
+      <Card>
+        <h2 className="font-bold mb-4">Frequently Asked Questions</h2>
+        <div className="space-y-3">
+          {faqs.map((f, i) => (
+            <details key={i} className="group border border-border rounded-xl">
+              <summary className="flex items-center justify-between p-4 cursor-pointer font-medium text-sm list-none">
+                {f.q}
+                <ChevronRight className="w-4 h-4 text-muted-foreground group-open:rotate-90 transition-transform" />
+              </summary>
+              <div className="px-4 pb-4 text-sm text-muted-foreground">{f.a}</div>
+            </details>
+          ))}
+        </div>
+      </Card>
+
+      <div className="bg-accent rounded-2xl p-5 flex items-center gap-4">
+        <LifeBuoy className="w-10 h-10 text-primary shrink-0" />
+        <div>
+          <div className="font-semibold">Still need help?</div>
+          <div className="text-xs text-muted-foreground">Our support team is available 24/7.</div>
+        </div>
+        <button onClick={() => toast.success("Support ticket raised!")} className="ml-auto px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold whitespace-nowrap">
+          Raise Ticket
+        </button>
+      </div>
+    </div>
+  );
+}
