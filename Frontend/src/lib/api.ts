@@ -178,6 +178,20 @@ export async function verifyOtp(phone: string, otp: string, role: UserRole) {
   );
 }
 
+export async function sendEmailOtp(email: string, role: UserRole) {
+  return request<{ message: string; email: string; role: UserRole }>(
+    "/auth/send-email-otp",
+    { method: "POST", body: JSON.stringify({ email, role }) }
+  );
+}
+
+export async function verifyEmailOtp(email: string, otp: string, role: UserRole) {
+  return request<{ user: AuthUser; token: string; isNewUser: boolean }>(
+    "/auth/verify-email-otp",
+    { method: "POST", body: JSON.stringify({ email, otp, role }) }
+  );
+}
+
 // ─── Customer ───────────────────────────────────────────────────────────────
 
 export async function getCustomerProfile() {
@@ -260,6 +274,10 @@ export async function startBooking(id: string) {
 
 export async function completeBooking(id: string) {
   return request<ApiBooking>(`/bookings/${id}/complete`, { method: "PATCH" });
+}
+
+export async function cancelBooking(id: string) {
+  return request<ApiBooking>(`/bookings/${id}/cancel`, { method: "PATCH" });
 }
 
 // ─── Payments ─────────────────────────────────────────────────────────────────

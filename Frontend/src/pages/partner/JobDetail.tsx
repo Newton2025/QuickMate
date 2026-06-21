@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -9,36 +9,83 @@ import {
 import { PageHeader, Card } from "@/layouts/PartnerLayout";
 import { useJob, acceptJob, rejectJob, startJob, completeJob, setJobOtp, generateOtp } from "@/lib/partner-store";
 import { ApiError } from "@/lib/api";
+import { useLocationTracker } from "@/lib/useLocationTracker";
+import { getRoute, type RouteData } from "@/lib/aiApi";
+import { useWebSocket, type WsEvent } from "@/lib/useWebSocket";
+
+const LiveMap = lazy(() => import("@/components/LiveMap"));
 
 const iconMap = { zap: Zap, wrench: Wrench, fan: Fan, lightbulb: Lightbulb, shield: Shield };
 
-function MapPlaceholder({ withRoute = false }: { withRoute?: boolean }) {
+function MapFallback() {
   return (
-    <div className="relative w-full h-64 lg:h-80 rounded-xl overflow-hidden border border-border bg-accent/20">
-      <svg viewBox="0 0 400 300" className="w-full h-full">
-        <rect width="400" height="300" fill="oklch(0.95 0.02 145)" />
-        {Array.from({ length: 10 }).map((_, i) => (
-          <line key={`h${i}`} x1="0" y1={i * 30} x2="400" y2={i * 30} stroke="oklch(0.9 0.02 145)" strokeWidth="0.5" />
-        ))}
-        {Array.from({ length: 14 }).map((_, i) => (
-          <line key={`v${i}`} x1={i * 30} y1="0" x2={i * 30} y2="300" stroke="oklch(0.9 0.02 145)" strokeWidth="0.5" />
-        ))}
-        <path d="M0 120 L120 120 L160 80 L260 80 L300 140 L400 140" stroke="oklch(0.85 0.05 100)" strokeWidth="14" fill="none" />
-        <path d="M0 220 L400 220" stroke="oklch(0.85 0.05 100)" strokeWidth="10" fill="none" />
-        {withRoute && (
-          <path d="M80 240 Q150 200 200 160 T340 80" stroke="oklch(0.55 0.18 145)" strokeWidth="4" fill="none" />
-        )}
-        <circle cx="80" cy="240" r="8" fill="oklch(0.55 0.18 145)" />
-        <circle cx="80" cy="240" r="14" fill="oklch(0.55 0.18 145 / 0.2)" />
-        <circle cx="340" cy="80" r="8" fill="oklch(0.55 0.18 30)" />
-      </svg>
-      <div className="absolute top-3 left-3 bg-card/90 backdrop-blur px-2 py-1 rounded text-[10px] font-medium">You</div>
-      <div className="absolute top-3 right-3 bg-card/90 backdrop-blur px-2 py-1 rounded text-[10px] font-medium">Customer</div>
+    <div className="w-full h-64 lg:h-80 rounded-xl bg-accent/20 border border-border flex items-center justify-center">
+      <div className="text-sm text-muted-foreground animate-pulse">Loading map…</div>
     </div>
   );
 }
 
+function JobMap({
+  partnerLat,
+  partnerLng,
+  customerLat,
+  customerLng,
+  routeData,
+}: {
+  partnerLat?: number;
+  partnerLng?: number;
+  customerLat?: number;
+  customerLng?: number;
+  routeData?: RouteData | null;
+}) {
+  const markers = [];
+
+  if (partnerLat != null && partnerLng != null) {
+    markers.push({
+      id: "partner",
+      latitude: partnerLat,
+      longitude: partnerLng,
+      type: "me" as const,
+      label: "You",
+    });
+  }
+
+  if (customerLat != null && customerLng != null) {
+    markers.push({
+      id: "customer",
+      latitude: customerLat,
+      longitude: customerLng,
+      type: "customer" as const,
+      label: "Customer",
+    });
+  }
+
+  return (
+    <Suspense fallback={<MapFallback />}>
+      <LiveMap
+        markers={markers}
+        routeGeometry={routeData?.geometry}
+        etaMin={routeData?.duration_min}
+        distanceKm={routeData?.distance_km}
+        height="320px"
+      />
+    </Suspense>
+  );
+}
+
 function NewView({ job, Icon, onAccept, onReject }: { job: any; Icon: any; onAccept: () => void; onReject: () => void }) {
+  const { position } = useLocationTracker({ enabled: true, sendToApi: false });
+  const [routeData, setRouteData] = useState<RouteData | null>(null);
+
+  // Fetch route when we have partner position
+  useEffect(() => {
+    if (position && job.customerLat && job.customerLng) {
+      getRoute(position.latitude, position.longitude, job.customerLat, job.customerLng)
+        .then(setRouteData)
+        .catch(() => {});
+    }
+  }, [position?.latitude, position?.longitude, job.customerLat, job.customerLng]);
+
   return (
     <div className="grid lg:grid-cols-[1fr_320px] gap-6">
       <div className="space-y-4">
@@ -68,8 +115,18 @@ function NewView({ job, Icon, onAccept, onReject }: { job: any; Icon: any; onAcc
         <Card>
           <h3 className="font-semibold mb-2 flex items-center gap-2"><MapPin className="w-4 h-4 text-primary" />Address</h3>
           <p className="text-sm">{job.address}</p>
-          <p className="text-xs text-muted-foreground mt-1">{job.distanceKm} km away</p>
-          <div className="mt-3"><MapPlaceholder /></div>
+          <p className="text-xs text-muted-foreground mt-1">
+            {routeData ? `${routeData.distance_km.toFixed(1)} km away • ~${Math.round(routeData.duration_min)} min` : `${job.distanceKm} km away`}
+          </p>
+          <div className="mt-3">
+            <JobMap
+              partnerLat={position?.latitude}
+              partnerLng={position?.longitude}
+              customerLat={job.customerLat}
+              customerLng={job.customerLng}
+              routeData={routeData}
+            />
+          </div>
         </Card>
       </div>
 
@@ -127,6 +184,18 @@ function NewView({ job, Icon, onAccept, onReject }: { job: any; Icon: any; onAcc
 
 function AcceptedView({ job }: { job: any }) {
   const navigate = useNavigate();
+  const { position } = useLocationTracker({ enabled: true, sendToApi: true });
+  const [routeData, setRouteData] = useState<RouteData | null>(null);
+
+  // Live route updates
+  useEffect(() => {
+    if (position && job.customerLat && job.customerLng) {
+      getRoute(position.latitude, position.longitude, job.customerLat, job.customerLng)
+        .then(setRouteData)
+        .catch(() => {});
+    }
+  }, [position?.latitude, position?.longitude, job.customerLat, job.customerLng]);
+
   return (
     <div className="space-y-4">
       <Card className="bg-accent/40 border-primary/30">
@@ -144,29 +213,20 @@ function AcceptedView({ job }: { job: any }) {
           <div className="flex justify-between items-start mb-3">
             <h3 className="font-semibold">Navigate to Customer</h3>
             <div className="flex gap-3 text-xs">
-              <span><span className="text-muted-foreground">ETA: </span><span className="font-semibold">{job.etaMin} min</span></span>
-              <span><span className="text-muted-foreground">Distance: </span><span className="font-semibold">{job.distanceKm} km</span></span>
+              <span><span className="text-muted-foreground">ETA: </span><span className="font-semibold">{routeData ? `${Math.round(routeData.duration_min)} min` : `${job.etaMin} min`}</span></span>
+              <span><span className="text-muted-foreground">Distance: </span><span className="font-semibold">{routeData ? `${routeData.distance_km.toFixed(1)} km` : `${job.distanceKm} km`}</span></span>
             </div>
           </div>
-          <MapPlaceholder withRoute />
+          <JobMap
+            partnerLat={position?.latitude}
+            partnerLng={position?.longitude}
+            customerLat={job.customerLat}
+            customerLng={job.customerLng}
+            routeData={routeData}
+          />
           <div className="mt-4">
             <p className="font-medium text-sm mb-2">Customer Location</p>
             <p className="text-sm text-muted-foreground">{job.address}</p>
-          </div>
-          <div className="mt-4">
-            <h4 className="font-medium text-sm mb-2">Route Steps</h4>
-            {[
-              { t: "Your Current Location", d: "Green Park, New Delhi" },
-              { t: "Turn right", d: "200 m" },
-              { t: "Continue straight", d: "1.2 km" },
-              { t: "Turn left onto Aurobindo Marg", d: "350 m" },
-              { t: "Customer Location", d: "B-56, Green Park Extension" },
-            ].map((s) => (
-              <div key={s.t} className="flex justify-between py-1.5 text-sm border-b border-border last:border-0">
-                <span className="flex items-center gap-2"><Navigation className="w-3 h-3 text-primary" />{s.t}</span>
-                <span className="text-xs text-muted-foreground">{s.d}</span>
-              </div>
-            ))}
           </div>
         </Card>
 
@@ -213,6 +273,8 @@ function AcceptedView({ job }: { job: any }) {
 
 function OngoingView({ job }: { job: any }) {
   const navigate = useNavigate();
+  const { position } = useLocationTracker({ enabled: true, sendToApi: true });
+
   return (
     <div className="space-y-4">
       <Card className="bg-accent/40 border-primary/30">
@@ -229,10 +291,15 @@ function OngoingView({ job }: { job: any }) {
         <Card>
           <p className="font-medium text-sm mb-2">Customer Location</p>
           <p className="text-sm text-muted-foreground mb-3">{job.address}</p>
-          <MapPlaceholder withRoute />
+          <JobMap
+            partnerLat={position?.latitude}
+            partnerLng={position?.longitude}
+            customerLat={job.customerLat}
+            customerLng={job.customerLng}
+          />
           <div className="mt-3 p-3 bg-accent/40 rounded-lg">
             <p className="text-sm font-semibold text-primary">You have arrived</p>
-            <p className="text-xs text-muted-foreground">2 min (200 m)</p>
+            <p className="text-xs text-muted-foreground">Ready to start service</p>
           </div>
         </Card>
 
@@ -363,6 +430,17 @@ export default function JobDetail() {
   const { id } = useParams<{ id: string }>();
   const { job, loading, refresh } = useJob(id!);
   const navigate = useNavigate();
+
+  // AI: WebSocket for live updates on this job
+  useWebSocket({
+    rooms: job ? [`job:${job.id}`] : [],
+    autoConnect: !!job,
+    onMessage: (event: WsEvent) => {
+      if (event.type === "job_accepted" || event.type === "job_completed") {
+        refresh();
+      }
+    },
+  });
 
   if (loading) {
     return <div className="text-center py-20 text-muted-foreground">Loading job…</div>;

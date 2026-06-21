@@ -6,10 +6,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
-import { sendOtp, verifyOtp, updateCustomerProfile, ApiError } from "@/lib/api";
+import { sendOtp, verifyOtp, sendEmailOtp, verifyEmailOtp, updateCustomerProfile, ApiError } from "@/lib/api";
 import { toE164 } from "@/lib/phone";
 import logoUrl from "@/assets/QuickMate_Logo.png";
 import bgImage from "@/assets/login_signup_.png";
+
+type LoginMethod = "phone" | "email";
 
 const STEPS = ["Phone Verified", "Your Details", "All Set"];
 
@@ -106,7 +108,9 @@ function Field({ icon: Icon, children }: { icon: any; children: React.ReactNode 
 export default function CustomerSignup() {
   const { login } = useAuth();
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
+  const [method, setMethod] = useState<LoginMethod>("phone");
   const [mobile, setMobile] = useState("");
+  const [email, setEmail] = useState("");
   const [profile, setProfile] = useState({
     name: "",
     email: "",
@@ -143,14 +147,20 @@ export default function CustomerSignup() {
 
             {step === 1 && (
               <StepMobile
+                method={method}
+                setMethod={setMethod}
                 mobile={mobile}
                 setMobile={setMobile}
+                email={email}
+                setEmail={setEmail}
                 onNext={() => setStep(2)}
               />
             )}
             {step === 2 && (
               <StepOtp
+                method={method}
                 mobile={mobile}
+                email={email}
                 onVerified={(isNewUser) => {
                   if (isNewUser) setStep(3);
                   else window.location.href = "/customer";
@@ -173,17 +183,41 @@ export default function CustomerSignup() {
   );
 }
 
-function StepMobile({ mobile, setMobile, onNext }: { mobile: string; setMobile: (v: string) => void; onNext: () => void }) {
+function StepMobile({
+  method,
+  setMethod,
+  mobile,
+  setMobile,
+  email,
+  setEmail,
+  onNext,
+}: {
+  method: LoginMethod;
+  setMethod: (m: LoginMethod) => void;
+  mobile: string;
+  setMobile: (v: string) => void;
+  email: string;
+  setEmail: (v: string) => void;
+  onNext: () => void;
+}) {
   const [loading, setLoading] = useState(false);
-  const valid = mobile.replace(/\D/g, "").length === 10;
+
+  const valid = method === "phone"
+    ? mobile.replace(/\D/g, "").length === 10
+    : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
   const handleSend = async () => {
     if (!valid) return;
     setLoading(true);
     try {
-      const phone = toE164(mobile);
-      const res = await sendOtp(phone, "customer");
-      toast.success(res.devMode ? "Dev OTP: use 123456" : `OTP sent to ${res.phone}`);
+      if (method === "phone") {
+        const phone = toE164(mobile);
+        const res = await sendOtp(phone, "customer");
+        toast.success(res.devMode ? "Dev OTP: use 123456" : `OTP sent to ${res.phone}`);
+      } else {
+        await sendEmailOtp(email, "customer");
+        toast.success(`OTP sent to ${email}`);
+      }
       onNext();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Failed to send OTP");
@@ -199,27 +233,77 @@ function StepMobile({ mobile, setMobile, onNext }: { mobile: string; setMobile: 
           <User className="w-8 h-8 text-primary" />
         </div>
         <h1 className="mt-3 text-2xl font-bold">Create your account</h1>
-        <p className="text-sm text-muted-foreground">Enter your mobile number to get started</p>
+        <p className="text-sm text-muted-foreground">
+          {method === "phone" ? "Enter your mobile number to get started" : "Enter your email to get started"}
+        </p>
       </div>
 
-      <label className="block mt-6 text-sm font-medium">Mobile Number</label>
-      <div className="mt-1 flex gap-2">
-        <div className="px-3 py-2.5 rounded-lg border border-border bg-background text-sm flex items-center">+91</div>
-        <div className="flex-1">
-          <Field icon={Phone}>
-            <input
-              value={mobile}
-              onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 15))}
-              className={inputCls}
-              placeholder="Enter your mobile number"
-              inputMode="numeric"
-            />
-          </Field>
-        </div>
+      {/* ── Method Toggle ── */}
+      <div className="mt-5 flex rounded-xl bg-accent/50 p-1 border border-border">
+        <button
+          type="button"
+          onClick={() => setMethod("phone")}
+          className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+            method === "phone"
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Phone className="w-4 h-4" /> Mobile
+        </button>
+        <button
+          type="button"
+          onClick={() => setMethod("email")}
+          className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+            method === "email"
+              ? "bg-primary text-primary-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Mail className="w-4 h-4" /> Email
+        </button>
       </div>
+
+      {method === "phone" ? (
+        <>
+          <label className="block mt-6 text-sm font-medium">Mobile Number</label>
+          <div className="mt-1 flex gap-2">
+            <div className="px-3 py-2.5 rounded-lg border border-border bg-background text-sm flex items-center">+91</div>
+            <div className="flex-1">
+              <Field icon={Phone}>
+                <input
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 15))}
+                  className={inputCls}
+                  placeholder="Enter your mobile number"
+                  inputMode="numeric"
+                />
+              </Field>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          <label className="block mt-6 text-sm font-medium">Email Address</label>
+          <div className="mt-1">
+            <Field icon={Mail}>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={inputCls}
+                placeholder="Enter your email address"
+              />
+            </Field>
+          </div>
+        </>
+      )}
+
       <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
         <ShieldCheck className="w-3.5 h-3.5 text-primary" />
-        We will send you a 6-digit OTP to verify your number.
+        {method === "phone"
+          ? "We will send you a 6-digit OTP to verify your number."
+          : "We will send you a 6-digit OTP to verify your email."}
       </div>
 
       <button
@@ -239,11 +323,15 @@ function StepMobile({ mobile, setMobile, onNext }: { mobile: string; setMobile: 
 }
 
 function StepOtp({
+  method,
   mobile,
+  email,
   onVerified,
   login,
 }: {
+  method: LoginMethod;
   mobile: string;
+  email: string;
   onVerified: (isNewUser: boolean) => void;
   login: ReturnType<typeof useAuth>["login"];
 }) {
@@ -272,10 +360,12 @@ function StepOtp({
     if (!filled) return;
     setLoading(true);
     try {
-      const phone = toE164(mobile);
-      const res = await verifyOtp(phone, otp.join(""), "customer");
+      const otpStr = otp.join("");
+      const res = method === "phone"
+        ? await verifyOtp(toE164(mobile), otpStr, "customer")
+        : await verifyEmailOtp(email, otpStr, "customer");
       login(res.token, res.user, "customer");
-      toast.success("Phone verified!");
+      toast.success("Verified!");
       onVerified(res.isNewUser);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Invalid OTP");
@@ -286,8 +376,12 @@ function StepOtp({
 
   const handleResend = async () => {
     try {
-      const phone = toE164(mobile);
-      await sendOtp(phone, "customer");
+      if (method === "phone") {
+        const phone = toE164(mobile);
+        await sendOtp(phone, "customer");
+      } else {
+        await sendEmailOtp(email, "customer");
+      }
       setSeconds(28);
       toast.success("OTP resent");
     } catch (err) {
@@ -301,9 +395,13 @@ function StepOtp({
         <div className="w-16 h-16 rounded-full bg-accent flex items-center justify-center">
           <ShieldCheck className="w-8 h-8 text-primary" />
         </div>
-        <h1 className="mt-3 text-2xl font-bold">Verify your number</h1>
+        <h1 className="mt-3 text-2xl font-bold">
+          {method === "phone" ? "Verify your number" : "Verify your email"}
+        </h1>
         <p className="text-sm text-muted-foreground mt-1">We have sent a 6-digit OTP to</p>
-        <p className="text-primary font-semibold">+91 {mobile || "98765 43210"}</p>
+        <p className="text-primary font-semibold">
+          {method === "phone" ? `+91 ${mobile || "98765 43210"}` : email}
+        </p>
       </div>
 
       <div className="mt-6 flex justify-center gap-2">

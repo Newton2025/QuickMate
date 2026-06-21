@@ -14,4 +14,7 @@ module.exports = {
   },
   devOtpMode: process.env.DEV_OTP_MODE === 'true',
   encryptionKey: process.env.ENCRYPTION_KEY || 'dev-encryption-key-32chars!!',
+  resendApiKey: process.env.RESEND_API_KEY || '',
+  resendFrom: process.env.RESEND_FROM || 'onboarding@resend.dev',
+  aiServiceUrl: process.env.AI_SERVICE_URL || 'http://localhost:8000',
 };

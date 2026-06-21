@@ -16,5 +16,6 @@ router.patch('/:id/accept', requirePartner, bookingController.accept);
 router.patch('/:id/reject', requirePartner, bookingController.reject);
 router.patch('/:id/start', requirePartner, bookingController.start);
 router.patch('/:id/complete', requirePartner, bookingController.complete);
+router.patch('/:id/cancel', requireCustomer, bookingController.cancel);
 
 module.exports = router;

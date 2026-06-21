@@ -86,6 +86,15 @@ function updateLocation(req, res, next) {
   }
 }
 
+function cancel(req, res, next) {
+  try {
+    const booking = bookingService.cancelBooking(req.params.id, req.user.id);
+    sendSuccess(res, booking);
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   create,
   getById,
@@ -94,5 +103,6 @@ module.exports = {
   reject,
   start,
   complete,
+  cancel,
   updateLocation,
 };

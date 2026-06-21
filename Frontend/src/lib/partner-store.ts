@@ -37,6 +37,9 @@ export type Job = {
   notes: string;
   status: JobStatus;
   otp?: string;
+  // AI: customer coordinates for map
+  customerLat?: number;
+  customerLng?: number;
 };
 
 let listeners = new Set<() => void>();
@@ -51,8 +54,17 @@ export function useJobs(): { jobs: Job[]; loading: boolean; refresh: () => Promi
 
   const refresh = useCallback(async () => {
     try {
-      const data = await api.getBookings();
-      setJobs(data.map(mapBookingToJob));
+      // Fetch all bookings for this partner (their accepted/completed jobs)
+      // PLUS all pending unassigned bookings so new requests appear
+      const [assigned, pending] = await Promise.all([
+        api.getBookings(),
+        api.getBookings({ pending: true }),
+      ]);
+      // Merge, deduplicate by id, assigned takes priority
+      const map = new Map<string, api.ApiBooking>();
+      for (const b of pending) map.set(b.id, b);
+      for (const b of assigned) map.set(b.id, b);
+      setJobs(Array.from(map.values()).map(mapBookingToJob));
     } catch {
       setJobs([]);
     } finally {

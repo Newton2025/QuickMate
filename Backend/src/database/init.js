@@ -97,6 +97,16 @@ CREATE TABLE IF NOT EXISTS partner_documents (
   created_at          DATETIME NOT NULL DEFAULT (datetime('now')),
   updated_at          DATETIME NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS email_otps (
+  id         TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+  email      TEXT NOT NULL,
+  otp        TEXT NOT NULL,
+  role       TEXT NOT NULL,
+  expires_at DATETIME NOT NULL,
+  used       INTEGER NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 const TRIGGERS = `

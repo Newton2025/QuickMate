@@ -13,6 +13,15 @@ function assertPhone(phone) {
   return phone.trim();
 }
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function assertEmail(email) {
+  if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim().toLowerCase())) {
+    throw new AppError('Please enter a valid email address', 400, 'INVALID_EMAIL');
+  }
+  return email.trim().toLowerCase();
+}
+
 function assertRole(role) {
   if (!role || !VALID_ROLES.includes(role)) {
     throw new AppError('Role must be "customer" or "partner"', 400, 'INVALID_ROLE');
@@ -47,6 +56,7 @@ function pickAllowedFields(body, allowed) {
 
 module.exports = {
   assertPhone,
+  assertEmail,
   assertRole,
   assertOtp,
   assertRating,

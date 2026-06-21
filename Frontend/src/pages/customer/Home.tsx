@@ -1,14 +1,18 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import {
   Sparkles, Wrench, Zap, Wind, Paintbrush, MoreHorizontal, Calendar, Tag,
-  ChevronRight, MapPin, Star, Heart, Headphones, ShieldCheck, ClipboardList, MessageCircle,
+  ChevronRight, MapPin, Star, Heart, Headphones, ShieldCheck, ClipboardList, MessageCircle, Users,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog";
 import { useCustomerBookings, savedServices, type Booking } from "@/lib/customer-store";
 import { useAuth } from "@/context/AuthContext";
-import { createBooking, getServiceCategories, ApiError, type ServiceCategory } from "@/lib/api";
+import { createBooking, cancelBooking, getServiceCategories, ApiError, type ServiceCategory } from "@/lib/api";
+import { useLocationTracker } from "@/lib/useLocationTracker";
+import { findNearestPartners, type NearestPartner } from "@/lib/aiApi";
+
+const LiveMap = lazy(() => import("@/components/LiveMap"));
 
 const ICON_MAP: Record<string, { icon: typeof Sparkles; color: string }> = {
   cleaning: { icon: Sparkles, color: "text-yellow-600 bg-yellow-50" },
@@ -28,10 +32,30 @@ export default function CustomerHome() {
   const name = user?.name?.split(" ")[0] || "there";
   const [tab, setTab] = useState<Booking["status"]>("upcoming");
   const filtered = bookings.filter((b) => b.status === tab);
+  const [nearbyCount, setNearbyCount] = useState<number | null>(null);
+  const [nearbyPartners, setNearbyPartners] = useState<NearestPartner[]>([]);
+
+  // AI: Get user location for nearby partners
+  const { position } = useLocationTracker({ enabled: true, sendToApi: true, intervalMs: 30000 });
 
   useEffect(() => {
     getServiceCategories().then(setCategories).catch(() => setCategories([]));
   }, []);
+
+  // AI: Find nearby partners when position is available
+  useEffect(() => {
+    if (position) {
+      findNearestPartners(position.latitude, position.longitude, 20, 50)
+        .then((partners) => {
+          setNearbyCount(partners.length);
+          setNearbyPartners(partners);
+        })
+        .catch(() => {
+          setNearbyCount(null);
+          setNearbyPartners([]);
+        });
+    }
+  }, [position?.latitude, position?.longitude]);
 
   const handleBook = async (category: ServiceCategory) => {
     setBookingLoading(true);
@@ -42,8 +66,11 @@ export default function CustomerHome() {
         amount: 499,
         scheduled_at: new Date(Date.now() + 86400000).toISOString(),
         notes: `Booking for ${category.name}`,
+        // AI: Include location for smart dispatch
+        lat: position?.latitude,
+        lng: position?.longitude,
       });
-      toast.success(`${category.name} booked successfully!`);
+      toast.success(`${category.name} booked successfully! AI is finding the best partner for you.`);
       setBookingCategory(null);
       refresh();
     } catch (err) {
@@ -58,8 +85,18 @@ export default function CustomerHome() {
       <div className="space-y-6">
         {/* Greeting + categories */}
         <section>
-          <h1 className="text-2xl font-bold">Hello, {name}! 👋</h1>
-          <p className="text-muted-foreground text-sm">What service do you need today?</p>
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-2xl font-bold">Hello, {name}! 👋</h1>
+              <p className="text-muted-foreground text-sm">What service do you need today?</p>
+            </div>
+            {nearbyCount != null && nearbyCount > 0 && (
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-full text-xs font-medium">
+                <Users className="w-3.5 h-3.5" />
+                {nearbyCount} partner{nearbyCount > 1 ? "s" : ""} nearby
+              </div>
+            )}
+          </div>
 
           <div className="mt-4 grid grid-cols-3 md:grid-cols-6 gap-3">
             {categories.map((c) => {
@@ -103,6 +140,57 @@ export default function CustomerHome() {
           </Dialog>
         </section>
 
+        {/* AI: Live Map of Nearby Partners — always visible */}
+        <section className="bg-card border border-border rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-bold text-lg">Nearby Service Partners</h2>
+              <p className="text-xs text-muted-foreground font-medium">
+                {position ? "Showing real-time availability in your area" : "Allow location access to see partners near you"}
+              </p>
+            </div>
+            <span className={`text-[11px] font-semibold px-2.5 py-1 rounded-full flex items-center gap-1 ${
+              position
+                ? "bg-emerald-500/10 text-emerald-600 animate-pulse"
+                : "bg-muted text-muted-foreground"
+            }`}>
+              <span className={`w-1.5 h-1.5 rounded-full ${position ? "bg-emerald-500" : "bg-muted-foreground"}`} />
+              {position ? "Live Map" : "Waiting for GPS"}
+            </span>
+          </div>
+          <Suspense fallback={<div className="h-[260px] rounded-xl bg-accent/20 animate-pulse flex items-center justify-center text-sm text-muted-foreground">Loading Map...</div>}>
+            <LiveMap
+              markers={[
+                // Show user location if GPS granted
+                ...(position ? [{
+                  id: "me",
+                  latitude: position.latitude,
+                  longitude: position.longitude,
+                  type: "me" as const,
+                  label: "Your Location",
+                }] : []),
+                // Show nearby partners
+                ...nearbyPartners.map((p) => ({
+                  id: p.partner_id,
+                  latitude: p.latitude,
+                  longitude: p.longitude,
+                  type: "partner" as const,
+                  label: `Partner (${p.distance_km.toFixed(1)} km away)`,
+                })),
+              ]}
+              // Default to Delhi if GPS not yet available
+              center={!position ? [28.6139, 77.209] : undefined}
+              zoom={!position ? 11 : undefined}
+              height="260px"
+            />
+          </Suspense>
+          {!position && (
+            <p className="text-[11px] text-muted-foreground text-center pt-1">
+              📍 Enable location in your browser to see partners close to you
+            </p>
+          )}
+        </section>
+
         {/* My bookings */}
         <section className="bg-card border border-border rounded-2xl p-5">
           <div className="flex items-center justify-between">
@@ -136,7 +224,7 @@ export default function CustomerHome() {
               <div className="text-sm text-muted-foreground text-center py-8">No bookings here yet.</div>
             )}
             {filtered.map((b) => (
-              <BookingCard key={b.id} booking={b} />
+              <BookingCard key={b.id} booking={b} onCancelled={refresh} />
             ))}
           </div>
         </section>
@@ -262,7 +350,22 @@ export default function CustomerHome() {
   );
 }
 
-function BookingCard({ booking }: { booking: Booking }) {
+function BookingCard({ booking, onCancelled }: { booking: Booking; onCancelled: () => void }) {
+  const [cancelling, setCancelling] = useState(false);
+
+  const handleCancel = async () => {
+    setCancelling(true);
+    try {
+      await cancelBooking(booking.id);
+      toast.success("Booking cancelled successfully");
+      onCancelled();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Failed to cancel booking");
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const statusColors: Record<Booking["status"], string> = {
     upcoming: "bg-blue-50 text-blue-700",
     in_progress: "bg-amber-50 text-amber-700",
@@ -319,7 +422,7 @@ function BookingCard({ booking }: { booking: Booking }) {
           </DialogHeader>
           <div className="space-y-3 text-sm">
             <div className="flex justify-between border-b border-border pb-2"><span className="text-muted-foreground">Booking ID</span><span className="font-medium">{booking.id}</span></div>
-            <div className="flex justify-between border-b border-border pb-2"><span className="text-muted-foreground">Date & Time</span><span className="font-medium">{booking.date} • {booking.time}</span></div>
+            <div className="flex justify-between border-b border-border pb-2"><span className="text-muted-foreground">Date &amp; Time</span><span className="font-medium">{booking.date} • {booking.time}</span></div>
             <div className="flex justify-between border-b border-border pb-2"><span className="text-muted-foreground">Amount</span><span className="font-medium">₹{booking.price}</span></div>
             <div className="flex justify-between border-b border-border pb-2"><span className="text-muted-foreground">Status</span><span className="font-medium capitalize">{booking.status.replace("_", " ")}</span></div>
           </div>
@@ -331,8 +434,12 @@ function BookingCard({ booking }: { booking: Booking }) {
               <MessageCircle className="w-3 h-3" /> Chat
             </button>
             {booking.status === "upcoming" && (
-              <button onClick={() => toast.success("Booking cancelled")} className="px-3 py-2 text-xs rounded-lg bg-destructive text-destructive-foreground font-semibold">
-                Cancel Booking
+              <button
+                onClick={handleCancel}
+                disabled={cancelling}
+                className="px-3 py-2 text-xs rounded-lg bg-destructive text-destructive-foreground font-semibold disabled:opacity-50"
+              >
+                {cancelling ? "Cancelling…" : "Cancel Booking"}
               </button>
             )}
           </DialogFooter>

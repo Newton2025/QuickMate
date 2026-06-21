@@ -1,20 +1,24 @@
 import { Link, useNavigate, Navigate } from "react-router-dom";
 import { useState } from "react";
 import {
-  ArrowRight, Lock, Zap, Wallet, TrendingUp, ShieldCheck, Users, Headphones,
+  ArrowRight, Lock, Zap, Wallet, TrendingUp, ShieldCheck, Users, Headphones, Mail, Phone,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
-import { sendOtp, verifyOtp, ApiError } from "@/lib/api";
+import { sendOtp, verifyOtp, sendEmailOtp, verifyEmailOtp, ApiError } from "@/lib/api";
 import { toE164 } from "@/lib/phone";
 import logoUrl from "@/assets/QuickMate_Logo.png";
 import bgImage from "@/assets/login_signup_.png";
 
+type LoginMethod = "phone" | "email";
+
 export default function PartnerLogin() {
   const navigate = useNavigate();
   const { login, isAuthenticated, role } = useAuth();
-  const [step, setStep] = useState<"phone" | "otp">("phone");
+  const [method, setMethod] = useState<LoginMethod>("phone");
+  const [step, setStep] = useState<"input" | "otp">("input");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -26,14 +30,28 @@ export default function PartnerLogin() {
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (phone.length !== 10) {
-      setError("Please enter a valid 10-digit mobile number.");
-      return;
+
+    if (method === "phone") {
+      if (phone.length !== 10) {
+        setError("Please enter a valid 10-digit mobile number.");
+        return;
+      }
+    } else {
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        setError("Please enter a valid email address.");
+        return;
+      }
     }
+
     setLoading(true);
     try {
-      const res = await sendOtp(toE164(phone), "partner");
-      toast.success(res.devMode ? "Dev OTP: use 123456" : "OTP sent successfully");
+      if (method === "phone") {
+        const res = await sendOtp(toE164(phone), "partner");
+        toast.success(res.devMode ? "Dev OTP: use 123456" : "OTP sent successfully");
+      } else {
+        await sendEmailOtp(email, "partner");
+        toast.success("OTP sent to your email");
+      }
       setStep("otp");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to send OTP");
@@ -51,7 +69,9 @@ export default function PartnerLogin() {
     }
     setLoading(true);
     try {
-      const res = await verifyOtp(toE164(phone), otp, "partner");
+      const res = method === "phone"
+        ? await verifyOtp(toE164(phone), otp, "partner")
+        : await verifyEmailOtp(email, otp, "partner");
       login(res.token, res.user, "partner");
       toast.success("Welcome back!");
       navigate("/partner");
@@ -60,6 +80,13 @@ export default function PartnerLogin() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const switchMethod = (m: LoginMethod) => {
+    if (step === "otp") return;
+    setMethod(m);
+    setError("");
+    setOtp("");
   };
 
   return (
@@ -77,29 +104,73 @@ export default function PartnerLogin() {
           <h1 className="text-4xl font-bold tracking-tight">Welcome Back!</h1>
           <p className="text-muted-foreground mt-2">Login to your partner account</p>
 
-          {step === "phone" ? (
-            <form onSubmit={handleSendOtp} className="mt-10 space-y-5">
-              <div>
-                <label className="text-sm font-semibold">Mobile Number</label>
-                <div className="mt-2 flex items-center gap-2 border border-border rounded-lg px-3 py-3 focus-within:ring-2 focus-within:ring-primary/30">
-                  <span className="flex items-center gap-1 text-sm font-medium pr-2 border-r border-border">
-                    <span className="text-base">🇮🇳</span> +91
-                  </span>
-                  <input
-                    type="tel"
-                    inputMode="numeric"
-                    maxLength={10}
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                    placeholder="Enter your registered mobile number"
-                    className="bg-transparent outline-none w-full text-sm"
-                  />
+          {/* ── Method Toggle ── */}
+          <div className="mt-8 flex rounded-xl bg-accent/50 p-1 border border-border">
+            <button
+              type="button"
+              onClick={() => switchMethod("phone")}
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+                method === "phone"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Phone className="w-4 h-4" /> Mobile
+            </button>
+            <button
+              type="button"
+              onClick={() => switchMethod("email")}
+              className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-lg text-sm font-semibold transition-all ${
+                method === "email"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Mail className="w-4 h-4" /> Email
+            </button>
+          </div>
+
+          {step === "input" ? (
+            <form onSubmit={handleSendOtp} className="mt-6 space-y-5">
+              {method === "phone" ? (
+                <div>
+                  <label className="text-sm font-semibold">Mobile Number</label>
+                  <div className="mt-2 flex items-center gap-2 border border-border rounded-lg px-3 py-3 focus-within:ring-2 focus-within:ring-primary/30">
+                    <span className="flex items-center gap-1 text-sm font-medium pr-2 border-r border-border">
+                      <span className="text-base">🇮🇳</span> +91
+                    </span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                      placeholder="Enter your registered mobile number"
+                      className="bg-transparent outline-none w-full text-sm"
+                    />
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div>
+                  <label className="text-sm font-semibold">Email Address</label>
+                  <div className="mt-2 flex items-center gap-2 border border-border rounded-lg px-3 py-3 focus-within:ring-2 focus-within:ring-primary/30">
+                    <Mail className="w-4 h-4 text-muted-foreground" />
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Enter your registered email address"
+                      className="bg-transparent outline-none w-full text-sm"
+                    />
+                  </div>
+                </div>
+              )}
 
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Lock className="w-3.5 h-3.5 text-primary" />
-                We will send you an OTP to verify your number
+                {method === "phone"
+                  ? "We will send you an OTP to verify your number"
+                  : "We will send you an OTP to verify your email"}
               </p>
 
               {error && <p className="text-sm text-destructive">{error}</p>}
@@ -113,11 +184,13 @@ export default function PartnerLogin() {
               </button>
             </form>
           ) : (
-            <form onSubmit={handleVerify} className="mt-10 space-y-5">
+            <form onSubmit={handleVerify} className="mt-6 space-y-5">
               <div>
                 <label className="text-sm font-semibold">Enter OTP</label>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Sent to +91 {phone.replace(/(\d{5})(\d{5})/, "$1 $2")}
+                  {method === "phone"
+                    ? `Sent to +91 ${phone.replace(/(\d{5})(\d{5})/, "$1 $2")}`
+                    : `Sent to ${email}`}
                 </p>
                 <input
                   type="tel"
@@ -142,10 +215,10 @@ export default function PartnerLogin() {
 
               <button
                 type="button"
-                onClick={() => { setStep("phone"); setOtp(""); }}
+                onClick={() => { setStep("input"); setOtp(""); }}
                 className="w-full text-sm text-muted-foreground hover:text-foreground"
               >
-                ← Change mobile number
+                ← {method === "phone" ? "Change mobile number" : "Change email address"}
               </button>
             </form>
           )}

@@ -80,6 +80,9 @@ export function mapBookingToJob(b: ApiBooking): Job {
     about: ["Verified customer", "Secure payment via QuickMate"],
     notes: b.notes || "Follow standard safety guidelines for this service.",
     status: partnerJobStatus(b.status),
+    // AI: customer coordinates for LiveMap
+    customerLat: b.lat ?? undefined,
+    customerLng: b.lng ?? undefined,
   };
 }
 

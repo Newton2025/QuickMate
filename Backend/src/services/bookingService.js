@@ -118,9 +118,19 @@ function createBooking(customerId, data) {
       notes || null
     );
 
-  return getById(
+  const booking = getById(
     db.prepare('SELECT id FROM bookings WHERE rowid = ?').get(result.lastInsertRowid).id
   );
+
+  // Fire-and-forget: trigger AI dispatch if location is provided
+  if (lat != null && lng != null) {
+    const aiProxy = require('./aiProxy');
+    aiProxy.createDispatchJob(booking.id, customerId, lat, lng).catch((err) => {
+      console.warn('[AI Dispatch] Failed to create dispatch job:', err.message);
+    });
+  }
+
+  return booking;
 }
 
 function listByCustomer(customerId, status) {
@@ -232,6 +242,26 @@ function completeBooking(bookingId, partnerId) {
   return getById(bookingId);
 }
 
+function cancelBooking(bookingId, customerId) {
+  const booking = getById(bookingId);
+
+  if (booking.customer_id !== customerId) {
+    throw new AppError('You can only cancel your own bookings', 403, 'FORBIDDEN');
+  }
+
+  if (!['pending', 'accepted'].includes(booking.status)) {
+    throw new AppError(
+      'Booking cannot be cancelled — it is already ' + booking.status,
+      400,
+      'INVALID_STATUS'
+    );
+  }
+
+  db.prepare(`UPDATE bookings SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(bookingId);
+
+  return getById(bookingId);
+}
+
 function updatePartnerLocation(partnerId, lat, lng) {
   db.prepare('UPDATE partners SET current_lat = ?, current_lng = ? WHERE id = ?').run(
     lat,
@@ -250,5 +280,6 @@ module.exports = {
   rejectBooking,
   startBooking,
   completeBooking,
+  cancelBooking,
   updatePartnerLocation,
 };

@@ -2,7 +2,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
-import { sendOtp, verifyOtp, updatePartnerProfile, getServiceCategories, ApiError } from "@/lib/api";
+import { sendOtp, verifyOtp, sendEmailOtp, verifyEmailOtp, updatePartnerProfile, getServiceCategories, ApiError } from "@/lib/api";
 import { toE164 } from "@/lib/phone";
 import {
   MapPin, ArrowLeft, Check, Send, ShieldCheck, Briefcase, IndianRupee, TrendingUp,
@@ -12,6 +12,8 @@ import {
 import logoUrl from "@/assets/QuickMate_Logo.png";
 import bgImage from "@/assets/login_signup_.png";
 import heroImage from "@/assets/hero.png";
+
+type LoginMethod = "phone" | "email";
 
 const STEPS = ["Verify Mobile", "Basic Info", "Profession", "Verification", "Review"];
 
@@ -73,7 +75,9 @@ function Field({ icon: Icon, children }: { icon: any; children: React.ReactNode 
 export default function PartnerSignup() {
   const { login } = useAuth();
   const [step, setStep] = useState(1);
+  const [method, setMethod] = useState<LoginMethod>("phone");
   const [phone, setPhone] = useState("");
+  const [emailAddr, setEmailAddr] = useState("");
   const [basic, setBasic] = useState({ name: "", gender: "male", dob: "", address: "", city: "", pincode: "", password: "", confirmPassword: "" });
   const [profession, setProfession] = useState({ picked: "", experience: "", radius: "5 KM", charges: "", langs: ["Hindi", "English"] as string[] });
 
@@ -120,7 +124,7 @@ export default function PartnerSignup() {
               <Stepper step={step} />
 
               <div className="mt-4 border-t border-border/40 pt-5">
-                {step === 1 && <StepMobile phone={phone} setPhone={setPhone} onNext={next} login={login} />}
+                {step === 1 && <StepMobile method={method} setMethod={setMethod} phone={phone} setPhone={setPhone} emailAddr={emailAddr} setEmailAddr={setEmailAddr} onNext={next} login={login} />}
                 {step === 2 && <StepBasic basic={basic} setBasic={setBasic} onNext={next} />}
                 {step === 3 && <StepProfession profession={profession} setProfession={setProfession} onNext={next} />}
                 {step === 4 && <StepVerification onNext={next} />}
@@ -163,13 +167,21 @@ export default function PartnerSignup() {
 }
 
 function StepMobile({
+  method,
+  setMethod,
   phone,
   setPhone,
+  emailAddr,
+  setEmailAddr,
   onNext,
   login,
 }: {
+  method: LoginMethod;
+  setMethod: (m: LoginMethod) => void;
   phone: string;
   setPhone: (v: string) => void;
+  emailAddr: string;
+  setEmailAddr: (v: string) => void;
   onNext: () => void;
   login: ReturnType<typeof useAuth>["login"];
 }) {
@@ -179,16 +191,28 @@ function StepMobile({
   const [loading, setLoading] = useState(false);
 
   const handleSend = async () => {
-    if (phone.replace(/\D/g, "").length !== 10) {
-      setError("Please enter a valid 10-digit mobile number.");
-      return;
+    if (method === "phone") {
+      if (phone.replace(/\D/g, "").length !== 10) {
+        setError("Please enter a valid 10-digit mobile number.");
+        return;
+      }
+    } else {
+      if (!emailAddr || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailAddr)) {
+        setError("Please enter a valid email address.");
+        return;
+      }
     }
     setLoading(true);
     setError("");
     try {
-      const res = await sendOtp(toE164(phone), "partner");
+      if (method === "phone") {
+        const res = await sendOtp(toE164(phone), "partner");
+        toast.success(res.devMode ? "Dev OTP: use 123456" : "OTP sent successfully");
+      } else {
+        await sendEmailOtp(emailAddr, "partner");
+        toast.success("OTP sent to your email");
+      }
       setOtpSent(true);
-      toast.success(res.devMode ? "Dev OTP: use 123456" : "OTP sent successfully");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Failed to send OTP");
     } finally {
@@ -204,9 +228,11 @@ function StepMobile({
     setLoading(true);
     setError("");
     try {
-      const res = await verifyOtp(toE164(phone), otp, "partner");
+      const res = method === "phone"
+        ? await verifyOtp(toE164(phone), otp, "partner")
+        : await verifyEmailOtp(emailAddr, otp, "partner");
       login(res.token, res.user, "partner");
-      toast.success("Phone verified!");
+      toast.success(method === "phone" ? "Phone verified!" : "Email verified!");
       onNext();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Invalid OTP");
@@ -217,23 +243,76 @@ function StepMobile({
 
   return (
     <div>
-      <h2 className="text-lg font-bold text-foreground">Verify your mobile number</h2>
-      <p className="text-sm text-muted-foreground mt-0.5">We will send you a 6 digit OTP to verify your number.</p>
+      <h2 className="text-lg font-bold text-foreground">
+        {method === "phone" ? "Verify your mobile number" : "Verify your email"}
+      </h2>
+      <p className="text-sm text-muted-foreground mt-0.5">
+        {method === "phone"
+          ? "We will send you a 6 digit OTP to verify your number."
+          : "We will send you a 6 digit OTP to verify your email."}
+      </p>
 
-      <label className="block mt-4 text-sm font-bold text-foreground">Mobile Number</label>
-      <div className="mt-1.5 flex shadow-sm rounded-lg">
-        <div className="px-3 py-2.5 rounded-l-lg border border-border border-r-0 bg-accent/30 text-sm font-medium flex items-center gap-1.5">
-          +91 <span className="text-[10px] text-muted-foreground">▼</span>
+      {/* ── Method Toggle ── */}
+      {!otpSent && (
+        <div className="mt-3 flex rounded-xl bg-accent/50 p-1 border border-border">
+          <button
+            type="button"
+            onClick={() => { setMethod("phone"); setError(""); }}
+            className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold transition-all ${
+              method === "phone"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Phone className="w-4 h-4" /> Mobile
+          </button>
+          <button
+            type="button"
+            onClick={() => { setMethod("email"); setError(""); }}
+            className={`flex-1 flex items-center justify-center gap-2 py-2 rounded-lg text-sm font-semibold transition-all ${
+              method === "email"
+                ? "bg-primary text-primary-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Mail className="w-4 h-4" /> Email
+          </button>
         </div>
-        <input
-          value={phone}
-          onChange={(e) => { setPhone(e.target.value.replace(/\D/g, "").slice(0, 10)); setError(""); }}
-          disabled={otpSent}
-          className="w-full px-3 py-2.5 rounded-r-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition disabled:opacity-60"
-          placeholder="Enter your mobile number"
-          inputMode="numeric"
-        />
-      </div>
+      )}
+
+      {method === "phone" ? (
+        <>
+          <label className="block mt-4 text-sm font-bold text-foreground">Mobile Number</label>
+          <div className="mt-1.5 flex shadow-sm rounded-lg">
+            <div className="px-3 py-2.5 rounded-l-lg border border-border border-r-0 bg-accent/30 text-sm font-medium flex items-center gap-1.5">
+              +91 <span className="text-[10px] text-muted-foreground">▼</span>
+            </div>
+            <input
+              value={phone}
+              onChange={(e) => { setPhone(e.target.value.replace(/\D/g, "").slice(0, 10)); setError(""); }}
+              disabled={otpSent}
+              className="w-full px-3 py-2.5 rounded-r-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition disabled:opacity-60"
+              placeholder="Enter your mobile number"
+              inputMode="numeric"
+            />
+          </div>
+        </>
+      ) : (
+        <>
+          <label className="block mt-4 text-sm font-bold text-foreground">Email Address</label>
+          <div className="mt-1.5 flex items-center gap-2 border border-border rounded-lg px-3 py-2.5 focus-within:ring-2 focus-within:ring-primary/30">
+            <Mail className="w-4 h-4 text-muted-foreground" />
+            <input
+              type="email"
+              value={emailAddr}
+              onChange={(e) => { setEmailAddr(e.target.value); setError(""); }}
+              disabled={otpSent}
+              className="bg-transparent outline-none w-full text-sm disabled:opacity-60"
+              placeholder="Enter your email address"
+            />
+          </div>
+        </>
+      )}
       {error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
 
       {!otpSent ? (
@@ -243,6 +322,11 @@ function StepMobile({
       ) : (
         <>
           <label className="block mt-4 text-sm font-bold">Enter OTP</label>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {method === "phone"
+              ? `Sent to +91 ${phone}`
+              : `Sent to ${emailAddr}`}
+          </p>
           <input
             value={otp}
             onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
@@ -259,8 +343,10 @@ function StepMobile({
       <div className="mt-4 flex items-start gap-3 p-3 rounded-xl bg-primary/5 border border-primary/10">
         <ShieldCheck className="w-5 h-5 text-primary mt-0.5" />
         <div>
-          <div className="text-sm font-bold text-foreground">Your number is safe with us</div>
-          <div className="text-xs text-muted-foreground mt-0.5">We never share your number with anyone.</div>
+          <div className="text-sm font-bold text-foreground">
+            {method === "phone" ? "Your number is safe with us" : "Your email is safe with us"}
+          </div>
+          <div className="text-xs text-muted-foreground mt-0.5">We never share your information with anyone.</div>
         </div>
       </div>
 

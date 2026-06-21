@@ -38,6 +38,16 @@ start "QuickMate Backend" cmd /k pushd "%~dp0Backend" ^& npm start
 
 timeout /t 2 /nobreak >nul
 
+echo Starting AI Service (http://localhost:8000) ...
+if exist "AI\venv\Scripts\activate.bat" (
+  start "QuickMate AI" cmd /k pushd "%~dp0AI" ^& venv\Scripts\activate ^& uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+) else (
+  echo [!] AI venv not found. Skipping AI service.
+  echo     To set up: cd AI ^& py -m venv venv ^& venv\Scripts\activate ^& pip install -r requirements.txt
+)
+
+timeout /t 2 /nobreak >nul
+
 echo Starting Frontend (http://localhost:5173) ...
 start "QuickMate Frontend" cmd /k pushd "%~dp0Frontend" ^& npm run dev
 
@@ -46,11 +56,12 @@ echo ============================================
 echo   QuickMate is running!
 echo.
 echo   Backend API:  http://localhost:3000/api/health
+echo   AI Service:   http://localhost:8000/docs
 echo   Frontend App: http://localhost:5173
 echo.
 echo   Dev OTP: 123456  (when DEV_OTP_MODE=true)
 echo.
-echo   Close the Backend / Frontend windows to stop.
+echo   Close the Backend / Frontend / AI windows to stop.
 echo ============================================
 echo.
 pause
