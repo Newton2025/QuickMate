@@ -3,21 +3,21 @@ import {
   Home, Calendar, MessageSquare, Heart, MapPin, CreditCard, LifeBuoy, Settings,
   Bell, Search, ChevronDown, Gift, Menu, LogOut, User,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown";
 import { useAuth } from "@/context/AuthContext";
+import { updateCustomerLocation } from "@/lib/api";
+import LocationPickerModal from "@/components/LocationPickerModal";
 import logoUrl from "@/assets/QuickMate_Logo.png";
+import { Chatbot } from "@/components/Chatbot";
 
 const nav = [
   { to: "/customer", label: "Home", icon: Home, exact: true },
   { to: "/customer/bookings", label: "My Bookings", icon: Calendar },
   { to: "/customer/messages", label: "Messages", icon: MessageSquare },
-  { to: "/customer/saved", label: "Saved Services", icon: Heart },
-  { to: "/customer/addresses", label: "My Addresses", icon: MapPin },
-  { to: "/customer/payments", label: "Payments & Invoices", icon: CreditCard },
   { to: "/customer/support", label: "Help & Support", icon: LifeBuoy },
   { to: "/customer/settings", label: "Settings", icon: Settings },
 ];
@@ -164,8 +164,37 @@ function ProfileMenu({ name }: { name: string }) {
 
 export function CustomerLayout() {
   const [sheetOpen, setSheetOpen] = useState(false);
-  const { user } = useAuth();
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
+  const { user, location, setLocation } = useAuth();
   const name = user?.name || "Customer";
+  const lastPushRef = useRef(0);
+
+  // Continuous GPS tracking — push to backend every 30s
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+
+        // Set global location if not already set
+        if (!location) {
+          setLocation({ lat, lng, address: "Current Location" });
+        }
+
+        // Push to backend at most every 30 seconds
+        const now = Date.now();
+        if (now - lastPushRef.current > 30000) {
+          lastPushRef.current = now;
+          updateCustomerLocation(lat, lng).catch(() => {});
+        }
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 30000, timeout: 10000 }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [location, setLocation]);
 
   return (
     <div className="min-h-screen bg-background">
@@ -191,21 +220,17 @@ export function CustomerLayout() {
             <Menu className="w-4 h-4" />
           </button>
 
-          <button className="hidden md:flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-sm">
-            <MapPin className="w-4 h-4 text-primary" />
-            <span>{user?.city || "Set your city"}</span>
-            <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+          <button 
+            onClick={() => setLocationModalOpen(true)}
+            className="hidden md:flex items-center gap-2 px-3 py-2 rounded-lg border border-border text-sm hover:bg-accent transition"
+          >
+            <MapPin className="w-4 h-4 text-primary shrink-0" />
+            <span className="max-w-[150px] truncate">{location?.address || user?.city || "Set location"}</span>
+            <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
           </button>
 
           <div className="flex-1 max-w-xl relative">
-            <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              placeholder="Search for services (e.g. Plumbing, Cleaning...)"
-              className="w-full pl-9 pr-3 py-2 rounded-full bg-accent/40 border border-transparent text-sm focus:outline-none focus:border-primary focus:bg-background"
-              onKeyDown={(e) => {
-                if (e.key === "Enter") toast.message("Search coming soon");
-              }}
-            />
+            {/* Search bar removed per request */}
           </div>
 
           <NotificationsBell />
@@ -216,6 +241,10 @@ export function CustomerLayout() {
           <Outlet />
         </main>
       </div>
+      
+      <LocationPickerModal open={locationModalOpen} onOpenChange={setLocationModalOpen} />
+      
+      <Chatbot />
     </div>
   );
 }

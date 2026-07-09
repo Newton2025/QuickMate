@@ -2,6 +2,7 @@ const partnerService = require('../services/partnerService');
 const { sendSuccess } = require('../utils/response');
 const { DOCUMENT_TYPES } = require('../utils/validators');
 const { AppError } = require('../utils/response');
+const cloudinary = require('../utils/cloudinary');
 
 function getMe(req, res, next) {
   try {
@@ -42,9 +43,10 @@ function listDocuments(req, res, next) {
   }
 }
 
-function uploadDocument(req, res, next) {
+async function uploadDocument(req, res, next) {
   try {
-    const { document_type, file_url } = req.body;
+    const { document_type } = req.body;
+    
     if (!document_type || !DOCUMENT_TYPES.includes(document_type)) {
       throw new AppError(
         `document_type must be one of: ${DOCUMENT_TYPES.join(', ')}`,
@@ -52,10 +54,36 @@ function uploadDocument(req, res, next) {
         'VALIDATION_ERROR'
       );
     }
-    if (!file_url) {
-      throw new AppError('file_url is required', 400, 'VALIDATION_ERROR');
+    
+    if (!req.file) {
+      throw new AppError('File is required', 400, 'VALIDATION_ERROR');
     }
-    const doc = partnerService.upsertDocument(req.user.id, { document_type, file_url });
+
+    const uploadPromise = new Promise((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        { folder: 'partner-documents' },
+        (error, result) => {
+          if (error) return reject(new AppError('Cloudinary upload failed', 500, 'UPLOAD_ERROR'));
+          resolve(result);
+        }
+      );
+      stream.end(req.file.buffer);
+    });
+
+    const result = await uploadPromise;
+
+    const doc = partnerService.upsertDocument(req.user.id, { 
+      document_type, 
+      file_url: result.secure_url,
+      public_id: result.public_id 
+    });
+
+    if (doc.old_public_id) {
+      // Delete old file from cloudinary asynchronously
+      cloudinary.uploader.destroy(doc.old_public_id).catch(console.error);
+      delete doc.old_public_id;
+    }
+
     sendSuccess(res, doc, 201);
   } catch (err) {
     next(err);
@@ -72,6 +100,30 @@ function listAvailable(req, res, next) {
   }
 }
 
+function listByCategory(req, res, next) {
+  try {
+    const { categoryId } = req.params;
+    const { lat, lng, radius, city } = req.query;
+
+    // If customer location is provided, use nearby matching
+    if (lat != null && lng != null) {
+      const partners = partnerService.listNearbyByCategory(
+        categoryId,
+        parseFloat(lat),
+        parseFloat(lng),
+        radius ? parseFloat(radius) : 50,
+        city || null
+      );
+      return sendSuccess(res, partners);
+    }
+
+    const partners = partnerService.listByCategoryId(categoryId);
+    sendSuccess(res, partners);
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   getMe,
   updateMe,
@@ -79,4 +131,5 @@ module.exports = {
   listDocuments,
   uploadDocument,
   listAvailable,
+  listByCategory,
 };

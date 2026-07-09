@@ -16,8 +16,23 @@ export default function PartnerSupport() {
 
       <div className="grid grid-cols-2 gap-4">
         {[
-          { icon: Phone, label: "Call Us", sub: "+91 1800-XXX-XXXX", action: () => toast.message("Calling support...") },
-          { icon: MessageSquare, label: "Live Chat", sub: "Chat with an agent", action: () => toast.message("Opening live chat...") },
+          { 
+            icon: Phone, 
+            label: "Call Us", 
+            sub: "+91 9616812604", 
+            action: () => {
+              navigator.clipboard.writeText("+919616812604");
+              toast.success("Phone number copied to clipboard!");
+            }
+          },
+          { 
+            icon: MessageSquare, 
+            label: "Email Support", 
+            sub: "support@quickmate.com", 
+            action: () => {
+              window.location.href = "mailto:support@quickmate.com";
+            }
+          },
         ].map((c) => (
           <button key={c.label} onClick={c.action} className="p-5 rounded-2xl border border-border bg-card hover:border-primary transition flex items-center gap-3">
             <div className="w-12 h-12 rounded-full bg-accent flex items-center justify-center"><c.icon className="w-5 h-5 text-primary" /></div>
@@ -47,7 +62,7 @@ export default function PartnerSupport() {
           <div className="font-semibold">Still need help?</div>
           <div className="text-xs text-muted-foreground">Our support team is available 24/7.</div>
         </div>
-        <button onClick={() => toast.success("Support ticket raised!")} className="ml-auto px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold whitespace-nowrap">
+        <button onClick={() => window.location.href = "mailto:support@quickmate.com?subject=Partner Support Ticket"} className="ml-auto px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-semibold whitespace-nowrap">
           Raise Ticket
         </button>
       </div>

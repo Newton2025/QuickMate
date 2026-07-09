@@ -2,6 +2,7 @@ const { db } = require('../database/db');
 const { AppError } = require('../utils/response');
 const { pickAllowedFields } = require('../utils/validators');
 const { encrypt, decrypt, maskBankAccount } = require('../utils/encryption');
+const { syncToTurso } = require('../database/turso');
 
 const UPDATABLE_FIELDS = [
   'name',
@@ -122,6 +123,9 @@ function updateProfile(id, body) {
 
   db.prepare(`UPDATE partners SET ${setClause} WHERE id = @id`).run({ ...updates, id });
 
+  const updatedPartner = db.prepare('SELECT * FROM partners WHERE id = ?').get(id);
+  syncToTurso('partners', updatedPartner);
+
   return getById(id);
 }
 
@@ -142,7 +146,7 @@ function setAvailability(id, isAvailable) {
 function listAvailableByCategory(categoryId, city) {
   let query = `
     SELECT * FROM partners
-    WHERE is_active = 1 AND is_available = 1 AND is_verified = 1
+    WHERE is_active = 1 AND is_available = 1
   `;
   const params = [];
 
@@ -160,34 +164,105 @@ function listAvailableByCategory(categoryId, city) {
   return db.prepare(query).all(...params).map((row) => formatPartner(row));
 }
 
+// ─── P2 additions: category listing and nearby search ─────────────────────────
+
+function listByCategoryId(categoryId) {
+  const query = `
+    SELECT * FROM partners
+    WHERE is_active = 1 AND service_category = ?
+    ORDER BY is_available DESC, rating DESC, total_jobs DESC
+  `;
+  return db.prepare(query).all(categoryId).map((row) => formatPartner(row));
+}
+
+function haversineDistance(lat1, lng1, lat2, lng2) {
+  const R = 6371; // Earth radius in km
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function listNearbyByCategory(categoryId, lat, lng, radiusKm = 50, customerCity = null) {
+  let query = `
+    SELECT * FROM partners
+    WHERE is_active = 1 AND service_category = ?
+  `;
+  const params = [categoryId];
+  query += ' ORDER BY is_available DESC, rating DESC, total_jobs DESC';
+
+  const allPartners = db.prepare(query).all(...params).map((row) => formatPartner(row));
+
+  // Normalise customer city for case-insensitive matching
+  const normCity = customerCity ? customerCity.trim().toLowerCase() : null;
+
+  // Compute distance from customer GPS and check city/state match
+  const withDistance = allPartners.map((p) => {
+    let distance_km = null;
+    if (p.current_lat != null && p.current_lng != null) {
+      distance_km = Math.round(haversineDistance(lat, lng, p.current_lat, p.current_lng) * 10) / 10;
+    }
+
+    // Partner matches by declared city or state
+    const cityMatch = normCity
+      ? (p.city && p.city.trim().toLowerCase() === normCity) ||
+        (p.state && p.state.trim().toLowerCase() === normCity)
+      : false;
+
+    return { ...p, distance_km, cityMatch };
+  });
+
+  // Group 1: GPS-nearby partners (within radius)
+  const gpsNearby = withDistance
+    .filter((p) => p.distance_km != null && p.distance_km <= radiusKm)
+    .sort((a, b) => a.distance_km - b.distance_km);
+
+  // Group 2: City-matched partners not already in GPS-nearby
+  const gpsNearbyIds = new Set(gpsNearby.map((p) => p.id));
+  const cityMatched = withDistance
+    .filter((p) => p.cityMatch && !gpsNearbyIds.has(p.id))
+    .sort((a, b) => (a.distance_km ?? Infinity) - (b.distance_km ?? Infinity));
+
+  // Group 3: Partners with no location and no city match (fallback)
+  const allIncludedIds = new Set([...gpsNearbyIds, ...cityMatched.map((p) => p.id)]);
+  const rest = withDistance.filter((p) => !allIncludedIds.has(p.id) && p.distance_km == null);
+
+  return [...gpsNearby, ...cityMatched, ...rest];
+}
+
 function getDocuments(partnerId) {
   return db
     .prepare('SELECT * FROM partner_documents WHERE partner_id = ? ORDER BY created_at DESC')
     .all(partnerId);
 }
 
-function upsertDocument(partnerId, { document_type, file_url }) {
+function upsertDocument(partnerId, { document_type, file_url, public_id }) {
   const existing = db
     .prepare(
-      'SELECT id FROM partner_documents WHERE partner_id = ? AND document_type = ?'
+      'SELECT id, public_id FROM partner_documents WHERE partner_id = ? AND document_type = ?'
     )
     .get(partnerId, document_type);
 
   if (existing) {
     db.prepare(
       `UPDATE partner_documents
-       SET file_url = ?, verification_status = 'pending', rejection_reason = NULL
+       SET file_url = ?, public_id = ?, verification_status = 'pending', rejection_reason = NULL
        WHERE id = ?`
-    ).run(file_url, existing.id);
-    return db.prepare('SELECT * FROM partner_documents WHERE id = ?').get(existing.id);
+    ).run(file_url, public_id, existing.id);
+    return { ...db.prepare('SELECT * FROM partner_documents WHERE id = ?').get(existing.id), old_public_id: existing.public_id };
   }
 
   const result = db
     .prepare(
-      `INSERT INTO partner_documents (partner_id, document_type, file_url)
-       VALUES (?, ?, ?)`
+      `INSERT INTO partner_documents (partner_id, document_type, file_url, public_id)
+       VALUES (?, ?, ?, ?)`
     )
-    .run(partnerId, document_type, file_url);
+    .run(partnerId, document_type, file_url, public_id);
 
   return db.prepare('SELECT * FROM partner_documents WHERE id = ?').get(result.lastInsertRowid);
 }
@@ -197,6 +272,8 @@ module.exports = {
   updateProfile,
   setAvailability,
   listAvailableByCategory,
+  listByCategoryId,
+  listNearbyByCategory,
   getDocuments,
   upsertDocument,
   formatPartner,

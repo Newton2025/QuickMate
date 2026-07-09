@@ -1,1 +1,0 @@
-# QuickMate AI Service

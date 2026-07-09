@@ -19,4 +19,17 @@ function updateMe(req, res, next) {
   }
 }
 
-module.exports = { getMe, updateMe };
+function updateLocation(req, res, next) {
+  try {
+    const { lat, lng } = req.body;
+    if (lat == null || lng == null) {
+      return res.status(400).json({ success: false, error: { message: 'lat and lng required', code: 'VALIDATION_ERROR' } });
+    }
+    const result = customerService.updateLocation(req.user.id, lat, lng);
+    sendSuccess(res, result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { getMe, updateMe, updateLocation };

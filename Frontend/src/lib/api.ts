@@ -15,11 +15,11 @@ export class ApiError extends Error {
   }
 }
 
-export type UserRole = "customer" | "partner";
+export type UserRole = "customer" | "partner" | "admin";
 
 export type AuthUser = {
   id: string;
-  phone: string;
+  phone?: string;
   name?: string | null;
   email?: string | null;
   avatar?: string | null;
@@ -62,14 +62,35 @@ export type ApiBooking = {
   address?: string | null;
   lat?: number | null;
   lng?: number | null;
+  user_lat?: number | null;
+  user_lng?: number | null;
+  partner_lat?: number | null;
+  partner_lng?: number | null;
+  partner_updated_at?: string | null;
   amount?: number | null;
   payment_status?: string;
   notes?: string | null;
+  start_otp?: string;
+  complete_otp?: string;
   created_at: string;
   updated_at: string;
   category?: { id: string; name: string; icon?: string };
   customer?: { id: string; name: string; phone: string };
   partner?: { id: string; name: string; phone: string; rating?: number };
+};
+
+export type LiveBookingData = {
+  id: string;
+  status: string;
+  user_lat: number | null;
+  user_lng: number | null;
+  partner_lat: number | null;
+  partner_lng: number | null;
+  partner_updated_at: string | null;
+  partner_id: string | null;
+  customer_id: string;
+  start_otp?: string;
+  complete_otp?: string;
 };
 
 export type ApiReview = {
@@ -122,7 +143,7 @@ export function clearSession() {
   localStorage.removeItem("partnerJobs.v1");
 }
 
-export function decodeJwtPayload(token: string): { id: string; phone: string; role: UserRole } | null {
+export function decodeJwtPayload(token: string): { id: string; email: string; role: UserRole } | null {
   try {
     const payload = token.split(".")[1];
     const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
@@ -162,33 +183,19 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return json.data as T;
 }
 
-// ─── Auth ───────────────────────────────────────────────────────────────────
+// ─── Auth (Email + Password) ───────────────────────────────────────────────
 
-export async function sendOtp(phone: string, role: UserRole) {
-  return request<{ message: string; phone: string; role: UserRole; devMode?: boolean }>(
-    "/auth/send-otp",
-    { method: "POST", body: JSON.stringify({ phone, role }) }
-  );
-}
-
-export async function verifyOtp(phone: string, otp: string, role: UserRole) {
+export async function signup(email: string, password: string, role: UserRole) {
   return request<{ user: AuthUser; token: string; isNewUser: boolean }>(
-    "/auth/verify-otp",
-    { method: "POST", body: JSON.stringify({ phone, otp, role }) }
+    "/auth/signup",
+    { method: "POST", body: JSON.stringify({ email, password, role }) }
   );
 }
 
-export async function sendEmailOtp(email: string, role: UserRole) {
-  return request<{ message: string; email: string; role: UserRole }>(
-    "/auth/send-email-otp",
-    { method: "POST", body: JSON.stringify({ email, role }) }
-  );
-}
-
-export async function verifyEmailOtp(email: string, otp: string, role: UserRole) {
+export async function login(email: string, password: string, role: UserRole) {
   return request<{ user: AuthUser; token: string; isNewUser: boolean }>(
-    "/auth/verify-email-otp",
-    { method: "POST", body: JSON.stringify({ email, otp, role }) }
+    "/auth/login",
+    { method: "POST", body: JSON.stringify({ email, password, role }) }
   );
 }
 
@@ -202,10 +209,49 @@ export async function updateCustomerProfile(data: Record<string, unknown>) {
   return request<AuthUser>("/customers/me", { method: "PUT", body: JSON.stringify(data) });
 }
 
+export async function updateCustomerLocation(lat: number, lng: number) {
+  return request<{ lat: number; lng: number }>("/customers/me/location", {
+    method: "PATCH",
+    body: JSON.stringify({ lat, lng }),
+  });
+}
+
 // ─── Partner ────────────────────────────────────────────────────────────────
 
 export async function getPartnerProfile() {
   return request<AuthUser>("/partners/me");
+}
+
+export type PartnerDocument = {
+  id: string;
+  document_type: string;
+  file_url: string;
+  verification_status: string;
+  rejection_reason: string | null;
+  created_at: string;
+};
+
+export async function getPartnerDocuments() {
+  return request<PartnerDocument[]>("/partners/me/documents");
+}
+
+export async function uploadPartnerDocument(documentType: string, file: File) {
+  const formData = new FormData();
+  formData.append("document_type", documentType);
+  formData.append("file", file);
+
+  const token = getStoredToken();
+  const res = await fetch(`${API_BASE}/partners/me/documents`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: formData,
+  });
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new ApiError(data?.error?.message || "Upload failed", res.status);
+  }
+  return data?.data as PartnerDocument;
 }
 
 export async function updatePartnerProfile(data: Record<string, unknown>) {
@@ -225,6 +271,13 @@ export async function getAvailablePartners(categoryId?: string, city?: string) {
   if (city) params.set("city", city);
   const qs = params.toString();
   return request<AuthUser[]>(`/partners/available${qs ? `?${qs}` : ""}`);
+}
+
+export async function updatePartnerLocation(lat: number, lng: number) {
+  return request<{ lat: number; lng: number }>("/bookings/partner/location", {
+    method: "PATCH",
+    body: JSON.stringify({ lat, lng }),
+  });
 }
 
 // ─── Services ───────────────────────────────────────────────────────────────
@@ -254,30 +307,52 @@ export async function createBooking(data: {
   address?: string;
   lat?: number;
   lng?: number;
+  user_lat?: number;
+  user_lng?: number;
   amount?: number;
   notes?: string;
 }) {
   return request<ApiBooking>("/bookings", { method: "POST", body: JSON.stringify(data) });
 }
 
-export async function acceptBooking(id: string) {
-  return request<ApiBooking>(`/bookings/${id}/accept`, { method: "PATCH" });
+export async function acceptBooking(id: string, lat?: number, lng?: number) {
+  return request<ApiBooking>(`/bookings/${id}/accept`, {
+    method: "PATCH",
+    body: JSON.stringify({ lat, lng }),
+  });
 }
 
 export async function rejectBooking(id: string) {
   return request<ApiBooking>(`/bookings/${id}/reject`, { method: "PATCH" });
 }
 
-export async function startBooking(id: string) {
-  return request<ApiBooking>(`/bookings/${id}/start`, { method: "PATCH" });
+export async function navigateBooking(id: string) {
+  return request<ApiBooking>(`/bookings/${id}/navigate`, { method: "PATCH" });
 }
 
-export async function completeBooking(id: string) {
-  return request<ApiBooking>(`/bookings/${id}/complete`, { method: "PATCH" });
+export async function startBooking(id: string, otp: string) {
+  return request<ApiBooking>(`/bookings/${id}/start`, { method: "PATCH", body: JSON.stringify({ otp }) });
+}
+
+export async function completeBooking(id: string, otp: string) {
+  return request<ApiBooking>(`/bookings/${id}/complete`, { method: "PATCH", body: JSON.stringify({ otp }) });
 }
 
 export async function cancelBooking(id: string) {
   return request<ApiBooking>(`/bookings/${id}/cancel`, { method: "PATCH" });
+}
+
+// ─── Live Tracking (from P2) ───────────────────────────────────────────────
+
+export async function getBookingLive(id: string) {
+  return request<LiveBookingData>(`/bookings/${id}/live`);
+}
+
+export async function updateBookingLocation(id: string, lat: number, lng: number) {
+  return request<{ booking: ApiBooking; autoDelivered: boolean }>(`/bookings/${id}/location`, {
+    method: "PATCH",
+    body: JSON.stringify({ lat, lng }),
+  });
 }
 
 // ─── Payments ─────────────────────────────────────────────────────────────────
@@ -305,6 +380,28 @@ export async function createReview(booking_id: string, rating: number, comment?:
 export async function getPartnerReviews(partnerId?: string) {
   const path = partnerId ? `/reviews/partner/${partnerId}` : "/reviews/me";
   return request<ApiReview[]>(path);
+}
+
+// ─── Messages (from P2) ──────────────────────────────────────────────────────
+
+export type ChatMessage = {
+  id: string;
+  booking_id: string;
+  sender_id: string;
+  sender_role: "customer" | "partner";
+  body: string;
+  created_at: string;
+};
+
+export async function getMessages(bookingId: string) {
+  return request<ChatMessage[]>(`/messages/${bookingId}`);
+}
+
+export async function sendChatMessage(bookingId: string, body: string) {
+  return request<ChatMessage>(`/messages/${bookingId}`, {
+    method: "POST",
+    body: JSON.stringify({ body }),
+  });
 }
 
 // ─── Health ───────────────────────────────────────────────────────────────────

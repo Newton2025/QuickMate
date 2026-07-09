@@ -7,6 +7,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
+
+export type LocationData = {
+  lat: number;
+  lng: number;
+  address: string;
+};
 import {
   type AuthUser,
   type UserRole,
@@ -29,6 +35,8 @@ type AuthContextValue = {
   logout: () => void;
   refreshUser: () => Promise<void>;
   updateUser: (user: AuthUser) => void;
+  location: LocationData | null;
+  setLocation: (loc: LocationData) => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -38,6 +46,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(getStoredToken());
   const [role, setRole] = useState<UserRole | null>(getStoredRole());
   const [isLoading, setIsLoading] = useState(true);
+  const [location, setLocation] = useState<LocationData | null>(null);
 
   const refreshUser = useCallback(async () => {
     const currentToken = getStoredToken();
@@ -49,10 +58,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const profile =
-      currentRole === "customer"
-        ? await getCustomerProfile()
-        : await getPartnerProfile();
+    let profile;
+    if (currentRole === "customer") {
+      profile = await getCustomerProfile();
+    } else if (currentRole === "partner") {
+      profile = await getPartnerProfile();
+    } else {
+      profile = { id: "admin", name: "Super Admin", email: "admin@quickmate.com" } as AuthUser;
+    }
 
     setUser({ ...profile, role: currentRole });
     setToken(currentToken);
@@ -80,10 +93,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       try {
         storeSession(storedToken, resolvedRole);
-        const profile =
-          resolvedRole === "customer"
-            ? await getCustomerProfile()
-            : await getPartnerProfile();
+        let profile;
+        if (resolvedRole === "customer") {
+          profile = await getCustomerProfile();
+        } else if (resolvedRole === "partner") {
+          profile = await getPartnerProfile();
+        } else {
+          profile = { id: "admin", name: "Super Admin", email: "admin@quickmate.com" } as AuthUser;
+        }
         setUser({ ...profile, role: resolvedRole });
         setToken(storedToken);
         setRole(resolvedRole);
@@ -129,8 +146,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logout,
       refreshUser,
       updateUser,
+      location,
+      setLocation,
     }),
-    [user, token, role, isLoading, login, logout, refreshUser, updateUser]
+    [user, token, role, isLoading, login, logout, refreshUser, updateUser, location]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

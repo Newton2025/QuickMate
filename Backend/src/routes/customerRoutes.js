@@ -9,5 +9,6 @@ router.use(authMiddleware, requireCustomer);
 
 router.get('/me', customerController.getMe);
 router.put('/me', customerController.updateMe);
+router.patch('/me/location', customerController.updateLocation);
 
 module.exports = router;

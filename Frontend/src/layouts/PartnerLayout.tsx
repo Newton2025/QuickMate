@@ -4,10 +4,10 @@ import {
   CalendarCheck, Star, LifeBuoy, Settings, Bell, MessageSquare, ChevronDown, Gift, MapPin, Menu, LogOut,
 } from "lucide-react";
 import logoUrl from "@/assets/QuickMate_Logo.png";
-import { useState, type ReactNode } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
-import { updatePartnerAvailability, ApiError } from "@/lib/api";
+import { updatePartnerAvailability, updatePartnerLocation, ApiError } from "@/lib/api";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown";
@@ -17,6 +17,7 @@ const nav: NavItem[] = [
   { to: "/partner", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { to: "/partner/job-requests", label: "Job Requests", icon: Briefcase },
   { to: "/partner/my-jobs", label: "My Jobs", icon: ClipboardList },
+  { to: "/partner/messages", label: "Messages", icon: MessageSquare },
   { to: "/partner/earnings", label: "Earnings", icon: Wallet },
   { to: "/partner/profile", label: "Profile", icon: User },
   { to: "/partner/documents", label: "Documents", icon: FileText },
@@ -221,6 +222,27 @@ export function PartnerLayout() {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const lastPushRef = useRef(0);
+
+  // Continuous GPS tracking — push to backend every 30s
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const { latitude: lat, longitude: lng } = pos.coords;
+        const now = Date.now();
+        if (now - lastPushRef.current > 30000) {
+          lastPushRef.current = now;
+          updatePartnerLocation(lat, lng).catch(() => {});
+        }
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 30000, timeout: 10000 }
+    );
+
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, []);
 
   const handleSignOut = () => {
     logout();

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "./api";
 import { mapBookingToJob } from "./mappers";
+import { useSocket } from "./useSocket";
 
 export type JobStatus =
   | "new"
@@ -37,9 +38,11 @@ export type Job = {
   notes: string;
   status: JobStatus;
   otp?: string;
-  // AI: customer coordinates for map
-  customerLat?: number;
-  customerLng?: number;
+  // Location fields for live tracking
+  userLat?: number | null;
+  userLng?: number | null;
+  partnerLat?: number | null;
+  partnerLng?: number | null;
 };
 
 let listeners = new Set<() => void>();
@@ -48,23 +51,18 @@ function notify() {
   listeners.forEach((l) => l());
 }
 
+const POLL_INTERVAL = 15000; // 15 seconds (reduced from 5s since we have Socket.IO)
+
 export function useJobs(): { jobs: Job[]; loading: boolean; refresh: () => Promise<void> } {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const { on } = useSocket();
 
   const refresh = useCallback(async () => {
     try {
-      // Fetch all bookings for this partner (their accepted/completed jobs)
-      // PLUS all pending unassigned bookings so new requests appear
-      const [assigned, pending] = await Promise.all([
-        api.getBookings(),
-        api.getBookings({ pending: true }),
-      ]);
-      // Merge, deduplicate by id, assigned takes priority
-      const map = new Map<string, api.ApiBooking>();
-      for (const b of pending) map.set(b.id, b);
-      for (const b of assigned) map.set(b.id, b);
-      setJobs(Array.from(map.values()).map(mapBookingToJob));
+      const data = await api.getBookings();
+      setJobs(data.map(mapBookingToJob));
     } catch {
       setJobs([]);
     } finally {
@@ -77,10 +75,31 @@ export function useJobs(): { jobs: Job[]; loading: boolean; refresh: () => Promi
     refresh();
     const fn = () => refresh();
     listeners.add(fn);
+
+    // Poll as fallback (less frequent since Socket.IO handles real-time)
+    intervalRef.current = setInterval(refresh, POLL_INTERVAL);
+
     return () => {
       listeners.delete(fn);
+      if (intervalRef.current) clearInterval(intervalRef.current);
     };
   }, [refresh]);
+
+  // Listen for Socket.IO events
+  useEffect(() => {
+    const cleanupNew = on("job:new", () => {
+      refresh();
+    });
+
+    const cleanupStatus = on("job:status", () => {
+      refresh();
+    });
+
+    return () => {
+      cleanupNew?.();
+      cleanupStatus?.();
+    };
+  }, [on, refresh]);
 
   return { jobs, loading, refresh };
 }
@@ -88,6 +107,7 @@ export function useJobs(): { jobs: Job[]; loading: boolean; refresh: () => Promi
 export function useJob(id: string): { job: Job | undefined; loading: boolean; refresh: () => Promise<void> } {
   const [job, setJob] = useState<Job | undefined>();
   const [loading, setLoading] = useState(true);
+  const { on } = useSocket();
 
   const refresh = useCallback(async () => {
     try {
@@ -104,11 +124,22 @@ export function useJob(id: string): { job: Job | undefined; loading: boolean; re
     refresh();
   }, [refresh]);
 
+  // Listen for status changes on this specific job
+  useEffect(() => {
+    const cleanup = on("job:status", (data: unknown) => {
+      const booking = data as { id?: string };
+      if (booking?.id === id) {
+        refresh();
+      }
+    });
+    return () => cleanup?.();
+  }, [on, id, refresh]);
+
   return { job, loading, refresh };
 }
 
-export async function acceptJob(id: string) {
-  await api.acceptBooking(id);
+export async function acceptJob(id: string, lat?: number, lng?: number) {
+  await api.acceptBooking(id, lat, lng);
   notify();
 }
 
@@ -117,13 +148,18 @@ export async function rejectJob(id: string) {
   notify();
 }
 
-export async function startJob(id: string) {
-  await api.startBooking(id);
+export async function navigateJob(id: string) {
+  await api.navigateBooking(id);
   notify();
 }
 
-export async function completeJob(id: string) {
-  await api.completeBooking(id);
+export async function startJob(id: string, otp: string) {
+  await api.startBooking(id, otp);
+  notify();
+}
+
+export async function completeJob(id: string, otp: string) {
+  await api.completeBooking(id, otp);
   notify();
 }
 

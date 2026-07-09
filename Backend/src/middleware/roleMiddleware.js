@@ -11,5 +11,6 @@ function requireRole(role) {
 
 const requireCustomer = requireRole('customer');
 const requirePartner = requireRole('partner');
+const requireAdmin = requireRole('admin');
 
-module.exports = { requireCustomer, requirePartner, requireRole };
+module.exports = { requireCustomer, requirePartner, requireAdmin, requireRole };

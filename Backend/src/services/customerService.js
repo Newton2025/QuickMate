@@ -1,6 +1,7 @@
 const { db } = require('../database/db');
 const { AppError } = require('../utils/response');
 const { pickAllowedFields } = require('../utils/validators');
+const { syncToTurso } = require('../database/turso');
 
 const UPDATABLE_FIELDS = [
   'name',
@@ -59,7 +60,20 @@ function updateProfile(id, body) {
 
   db.prepare(`UPDATE customers SET ${setClause} WHERE id = @id`).run({ ...updates, id });
 
+  const updatedUser = db.prepare('SELECT * FROM customers WHERE id = ?').get(id);
+  syncToTurso('customers', updatedUser);
+
   return getById(id);
 }
 
-module.exports = { getById, updateProfile, formatCustomer };
+function updateLocation(id, lat, lng) {
+  const existing = db.prepare('SELECT id FROM customers WHERE id = ? AND is_active = 1').get(id);
+  if (!existing) {
+    throw new AppError('Customer not found', 404, 'NOT_FOUND');
+  }
+
+  db.prepare('UPDATE customers SET default_lat = ?, default_lng = ? WHERE id = ?').run(lat, lng, id);
+  return { lat, lng };
+}
+
+module.exports = { getById, updateProfile, updateLocation, formatCustomer };

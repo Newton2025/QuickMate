@@ -1,249 +1,185 @@
-/**
- * LiveMap — Reusable Leaflet map component for QuickMate.
- *
- * Features:
- * - Partner & customer markers with distinct styling
- * - Route polyline from AI route geometry
- * - Smooth marker animation (Uber/Ola style)
- * - ETA/distance overlay
- * - Auto-centering
- * - Mobile responsive
- */
-
-import { useEffect, useRef, useState } from "react";
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from "react-leaflet";
+import { useEffect, useRef, useCallback } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { Crosshair } from "lucide-react";
 
-// ─── Custom marker icons ─────────────────────────────────────────────────────
+type Props = {
+  userLatLng: [number, number] | null;
+  partnerLatLng: [number, number] | null;
+  className?: string;
+  showRecenter?: boolean;
+  zoomControl?: boolean;
+};
 
-const PARTNER_ICON = new L.DivIcon({
-  className: "custom-marker",
-  html: `<div style="
-    width: 36px; height: 36px; border-radius: 50%;
-    background: linear-gradient(135deg, #7c3aed, #6d28d9);
-    border: 3px solid white; box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-    display: flex; align-items: center; justify-content: center;
-    color: white; font-weight: bold; font-size: 16px;
-  ">🔧</div>`,
-  iconSize: [36, 36],
-  iconAnchor: [18, 18],
-  popupAnchor: [0, -20],
+const USER_ICON = L.divIcon({
+  html: '<div style="font-size:28px;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.3))">📍</div>',
+  className: "",
+  iconSize: [32, 32],
+  iconAnchor: [16, 32],
 });
 
-const CUSTOMER_ICON = new L.DivIcon({
-  className: "custom-marker",
-  html: `<div style="
-    width: 36px; height: 36px; border-radius: 50%;
-    background: linear-gradient(135deg, #059669, #047857);
-    border: 3px solid white; box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-    display: flex; align-items: center; justify-content: center;
-    color: white; font-weight: bold; font-size: 16px;
-  ">📍</div>`,
-  iconSize: [36, 36],
-  iconAnchor: [18, 18],
-  popupAnchor: [0, -20],
+const RIDER_ICON = L.divIcon({
+  html: '<div style="font-size:28px;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.4))">🛵</div>',
+  className: "",
+  iconSize: [32, 32],
+  iconAnchor: [16, 16],
 });
 
-const MY_LOCATION_ICON = new L.DivIcon({
-  className: "custom-marker",
-  html: `<div style="
-    width: 20px; height: 20px; border-radius: 50%;
-    background: #3b82f6;
-    border: 4px solid white; box-shadow: 0 0 0 2px #3b82f6, 0 2px 8px rgba(0,0,0,0.3);
-  "></div>
-  <div style="
-    position: absolute; top: -4px; left: -4px;
-    width: 28px; height: 28px; border-radius: 50%;
-    background: rgba(59, 130, 246, 0.2);
-    animation: pulse 2s infinite;
-  "></div>`,
-  iconSize: [20, 20],
-  iconAnchor: [10, 10],
-  popupAnchor: [0, -14],
-});
+const TWEEN_DURATION = 1800; // ms — must be >= server update interval
 
-// ─── Auto-fit bounds component ────────────────────────────────────────────────
-
-function FitBounds({ positions }: { positions: [number, number][] }) {
-  const map = useMap();
-
-  useEffect(() => {
-    if (positions.length === 0) return;
-    if (positions.length === 1) {
-      map.setView(positions[0], 15);
-      return;
-    }
-    const bounds = L.latLngBounds(positions.map(([lat, lng]) => [lat, lng]));
-    map.fitBounds(bounds, { padding: [50, 50], maxZoom: 16 });
-  }, [positions, map]);
-
-  return null;
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
 }
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+export default function LiveMap({ userLatLng, partnerLatLng, className = "", showRecenter = true, zoomControl = true }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<L.Map | null>(null);
+  const userMarkerRef = useRef<L.Marker | null>(null);
+  const riderMarkerRef = useRef<L.Marker | null>(null);
+  const accuracyCircleRef = useRef<L.Circle | null>(null);
+  const rafRef = useRef<number>(0);
+  const fromRef = useRef<L.LatLng | null>(null);
+  const toRef = useRef<L.LatLng | null>(null);
+  const startRef = useRef<number>(0);
 
-export type MapMarker = {
-  id: string;
-  latitude: number;
-  longitude: number;
-  type: "partner" | "customer" | "me";
-  label?: string;
-};
+  // Initialize map once
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
 
-export type LiveMapProps = {
-  /** Markers to display on the map */
-  markers?: MapMarker[];
-  /** Route geometry as [[lat, lng], ...] from AI route API */
-  routeGeometry?: [number, number][];
-  /** ETA in minutes */
-  etaMin?: number;
-  /** Distance in km */
-  distanceKm?: number;
-  /** Map height CSS value */
-  height?: string;
-  /** Center coordinates (defaults to auto-fit) */
-  center?: [number, number];
-  /** Zoom level (defaults to auto-fit) */
-  zoom?: number;
-  /** Additional CSS classes */
-  className?: string;
-};
+    const center: L.LatLngExpression = userLatLng
+      ? [userLatLng[0], userLatLng[1]]
+      : [28.6139, 77.209]; // Default: New Delhi
 
-// ─── Component ────────────────────────────────────────────────────────────────
+    const map = L.map(containerRef.current, {
+      center,
+      zoom: 15,
+      zoomControl: false,
+      attributionControl: false,
+    });
 
-export default function LiveMap({
-  markers = [],
-  routeGeometry,
-  etaMin,
-  distanceKm,
-  height = "320px",
-  center,
-  zoom,
-  className = "",
-}: LiveMapProps) {
-  const defaultCenter: [number, number] = center ||
-    (markers.length > 0
-      ? [markers[0].latitude, markers[0].longitude]
-      : [28.6139, 77.209]); // Default to Delhi
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+    }).addTo(map);
 
-  const defaultZoom = zoom || 13;
-
-  // Collect all positions for auto-fit
-  const allPositions: [number, number][] = markers.map((m) => [m.latitude, m.longitude]);
-  if (routeGeometry && routeGeometry.length > 0) {
-    allPositions.push(...routeGeometry);
-  }
-
-  const getIcon = (type: string) => {
-    switch (type) {
-      case "partner": return PARTNER_ICON;
-      case "customer": return CUSTOMER_ICON;
-      case "me": return MY_LOCATION_ICON;
-      default: return PARTNER_ICON;
+    if (zoomControl) {
+      L.control.zoom({ position: "bottomright" }).addTo(map);
     }
-  };
+
+    mapRef.current = map;
+
+    return () => {
+      cancelAnimationFrame(rafRef.current);
+      map.remove();
+      mapRef.current = null;
+      userMarkerRef.current = null;
+      riderMarkerRef.current = null;
+      accuracyCircleRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // User marker (static)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !userLatLng) return;
+
+    if (!userMarkerRef.current) {
+      userMarkerRef.current = L.marker(userLatLng, { icon: USER_ICON }).addTo(map);
+      // Accuracy circle
+      accuracyCircleRef.current = L.circle(userLatLng, {
+        radius: 50,
+        color: "oklch(0.55 0.18 145)",
+        fillColor: "oklch(0.55 0.18 145)",
+        fillOpacity: 0.1,
+        weight: 1,
+      }).addTo(map);
+      map.setView(userLatLng, 15);
+    } else {
+      userMarkerRef.current.setLatLng(userLatLng);
+      accuracyCircleRef.current?.setLatLng(userLatLng);
+      if (!partnerLatLng) {
+        map.flyTo(userLatLng, 15, { duration: 0.8 });
+      }
+    }
+  }, [userLatLng, partnerLatLng]);
+
+  // Rider marker (animated)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !partnerLatLng) return;
+
+    const newLatLng = L.latLng(partnerLatLng[0], partnerLatLng[1]);
+
+    if (!riderMarkerRef.current) {
+      riderMarkerRef.current = L.marker(partnerLatLng, { icon: RIDER_ICON }).addTo(map);
+      fromRef.current = newLatLng;
+      toRef.current = newLatLng;
+      return;
+    }
+
+    // Set up tween
+    fromRef.current = riderMarkerRef.current.getLatLng();
+    toRef.current = newLatLng;
+    startRef.current = performance.now();
+
+    cancelAnimationFrame(rafRef.current);
+
+    const tick = (now: number) => {
+      if (!fromRef.current || !toRef.current || !riderMarkerRef.current) return;
+
+      const elapsed = now - startRef.current;
+      const t = Math.min(1, elapsed / TWEEN_DURATION);
+      const eased = easeOutCubic(t);
+
+      const lat = fromRef.current.lat + (toRef.current.lat - fromRef.current.lat) * eased;
+      const lng = fromRef.current.lng + (toRef.current.lng - fromRef.current.lng) * eased;
+
+      riderMarkerRef.current.setLatLng([lat, lng]);
+
+      if (t < 1) {
+        rafRef.current = requestAnimationFrame(tick);
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+  }, [partnerLatLng]);
+
+  // Fit bounds when both markers exist
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !userLatLng || !partnerLatLng) return;
+
+    // Only fit bounds once when partner first appears
+    const bounds = L.latLngBounds([userLatLng, partnerLatLng]);
+    map.fitBounds(bounds, { padding: [60, 60], maxZoom: 16 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userLatLng, !!partnerLatLng]);
+
+  const handleRecenter = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (userLatLng && partnerLatLng) {
+      const bounds = L.latLngBounds([userLatLng, partnerLatLng]);
+      map.flyToBounds(bounds, { padding: [60, 60], maxZoom: 16, duration: 0.8 });
+    } else if (userLatLng) {
+      map.flyTo(userLatLng, 15, { duration: 0.8 });
+    }
+  }, [userLatLng, partnerLatLng]);
 
   return (
-    <div className={`relative rounded-xl overflow-hidden border border-border ${className}`} style={{ height }}>
-      {/* Pulse animation style */}
-      <style>{`
-        @keyframes pulse {
-          0% { transform: scale(1); opacity: 0.6; }
-          50% { transform: scale(1.5); opacity: 0; }
-          100% { transform: scale(1); opacity: 0; }
-        }
-        .leaflet-container { width: 100%; height: 100%; font-family: inherit; }
-        .custom-marker { background: transparent !important; border: none !important; }
-      `}</style>
+    <div className={`relative rounded-xl overflow-hidden border border-border ${className}`}>
+      <div ref={containerRef} className="w-full h-full min-h-[300px]" />
 
-      <MapContainer
-        center={defaultCenter}
-        zoom={defaultZoom}
-        scrollWheelZoom={true}
-        style={{ width: "100%", height: "100%" }}
-        zoomControl={false}
-      >
-        <TileLayer
-          attribution='&copy; <a href="https://osm.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
-
-        {/* Auto-fit bounds */}
-        {!center && allPositions.length > 0 && <FitBounds positions={allPositions} />}
-
-        {/* Markers */}
-        {markers.map((m) => (
-          <Marker
-            key={m.id}
-            position={[m.latitude, m.longitude]}
-            icon={getIcon(m.type)}
-          >
-            {m.label && (
-              <Popup>
-                <div className="text-sm font-medium">{m.label}</div>
-              </Popup>
-            )}
-          </Marker>
-        ))}
-
-        {/* Route polyline */}
-        {routeGeometry && routeGeometry.length > 1 && (
-          <Polyline
-            positions={routeGeometry}
-            pathOptions={{
-              color: "#7c3aed",
-              weight: 5,
-              opacity: 0.8,
-              dashArray: undefined,
-            }}
-          />
-        )}
-      </MapContainer>
-
-      {/* ETA / Distance overlay */}
-      {(etaMin != null || distanceKm != null) && (
-        <div className="absolute bottom-3 left-3 bg-card/95 backdrop-blur-sm rounded-lg px-3 py-2 shadow-lg border border-border z-[1000]">
-          <div className="flex items-center gap-3 text-xs">
-            {etaMin != null && (
-              <div>
-                <span className="text-muted-foreground">ETA</span>
-                <span className="ml-1 font-bold text-primary">{Math.round(etaMin)} min</span>
-              </div>
-            )}
-            {distanceKm != null && (
-              <div>
-                <span className="text-muted-foreground">Distance</span>
-                <span className="ml-1 font-bold">{distanceKm.toFixed(1)} km</span>
-              </div>
-            )}
-          </div>
-        </div>
+      {showRecenter && (
+        <button
+          onClick={handleRecenter}
+          className="absolute bottom-14 right-3 z-[1000] w-10 h-10 rounded-full bg-card/95 backdrop-blur border border-border shadow-lg flex items-center justify-center hover:bg-accent transition-colors"
+          title="Recenter map"
+        >
+          <Crosshair className="w-5 h-5 text-primary" />
+        </button>
       )}
-
-      {/* Legend overlay */}
-      <div className="absolute top-3 right-3 bg-card/95 backdrop-blur-sm rounded-lg px-2 py-1.5 shadow-lg border border-border z-[1000]">
-        <div className="flex flex-col gap-1 text-[10px]">
-          {markers.some((m) => m.type === "me") && (
-            <div className="flex items-center gap-1.5">
-              <div className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-              <span>You</span>
-            </div>
-          )}
-          {markers.some((m) => m.type === "partner") && (
-            <div className="flex items-center gap-1.5">
-              <div className="w-2.5 h-2.5 rounded-full bg-violet-600" />
-              <span>Partner</span>
-            </div>
-          )}
-          {markers.some((m) => m.type === "customer") && (
-            <div className="flex items-center gap-1.5">
-              <div className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
-              <span>Customer</span>
-            </div>
-          )}
-        </div>
-      </div>
     </div>
   );
 }

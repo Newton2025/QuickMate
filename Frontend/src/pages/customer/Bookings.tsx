@@ -104,6 +104,25 @@ function BookingRow({ booking, onCancelled }: { booking: Booking; onCancelled: (
               {booking.status.replace("_", " ")}
             </span>
           </div>
+          {(booking.status === "upcoming" || booking.status === "in_progress") && (booking.start_otp || booking.complete_otp) && (
+            <div className="pt-2 border-t border-border mt-2 space-y-2">
+              <p className="text-xs text-muted-foreground mb-2">Share these OTPs with your partner to verify the service.</p>
+              <div className="grid grid-cols-2 gap-3">
+                {booking.start_otp && (
+                  <div className="bg-background border border-border rounded-lg p-2 text-center">
+                    <p className="text-[10px] uppercase font-bold text-muted-foreground">Start OTP</p>
+                    <p className="text-lg font-bold tracking-widest text-primary">{booking.start_otp}</p>
+                  </div>
+                )}
+                {booking.complete_otp && (
+                  <div className="bg-background border border-border rounded-lg p-2 text-center">
+                    <p className="text-[10px] uppercase font-bold text-muted-foreground">Complete OTP</p>
+                    <p className="text-lg font-bold tracking-widest text-primary">{booking.complete_otp}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
         {booking.status === "upcoming" && (
           <DialogFooter>

@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useRef, useState, useCallback } from "react";
 import {
   Search, User, Calendar, CheckCircle2, ShieldCheck,
@@ -89,9 +89,9 @@ function StatCard({ target, suffix, label, delay }: { target: number; suffix: st
 }
 
 /* ─── Service Card Component ──────────────────────────────────────────────── */
-function ServiceCard({ icon: Icon, title, desc, color }: { icon: React.ElementType; title: string; desc: string; color: string }) {
+function ServiceCard({ icon: Icon, title, desc, color, onClick }: { icon: React.ElementType; title: string; desc: string; color: string; onClick?: () => void }) {
   return (
-    <div className="group relative bg-card border border-border rounded-2xl p-6 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer overflow-hidden">
+    <div onClick={onClick} className="group relative bg-card border border-border rounded-2xl p-6 hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer overflow-hidden">
       <div className={`absolute top-0 right-0 w-24 h-24 ${color} opacity-5 rounded-full -translate-y-8 translate-x-8 group-hover:scale-150 transition-transform duration-500`} />
       <div className={`w-14 h-14 rounded-xl ${color} bg-opacity-10 flex items-center justify-center mb-4`}
         style={{ backgroundColor: `color-mix(in srgb, currentColor 8%, transparent)` }}>
@@ -120,6 +120,7 @@ const testimonials = [
 /* ═══════════════════════════════════════════════════════════════════════════ */
 
 export default function Index() {
+  const navigate = useNavigate();
   const heroReveal = useScrollReveal();
   const servicesReveal = useScrollReveal();
   const whyReveal = useScrollReveal();
@@ -215,12 +216,12 @@ export default function Index() {
           <p className="text-muted-foreground mt-3">From quick fixes to complete home makeovers — we've got every service covered with skilled professionals.</p>
         </div>
         <div className={`grid grid-cols-2 md:grid-cols-3 gap-5 ${servicesReveal.isVisible ? "animate-fade-in-up animation-delay-200" : "opacity-0"}`}>
-          <ServiceCard icon={Zap} title="Electrical" desc="Wiring, repairs, installations & safety checks by certified electricians" color="text-amber-500" />
-          <ServiceCard icon={Wrench} title="Plumbing" desc="Leak fixes, pipe fitting, bathroom installations & drain cleaning" color="text-blue-500" />
-          <ServiceCard icon={Sparkles} title="Cleaning" desc="Deep cleaning, regular maintenance & move-in/move-out cleaning" color="text-teal-500" />
-          <ServiceCard icon={Paintbrush} title="Painting" desc="Interior & exterior painting, texture finishes & waterproofing" color="text-rose-500" />
-          <ServiceCard icon={Wind} title="AC & Appliance" desc="AC servicing, refrigerator, washing machine & appliance repair" color="text-cyan-500" />
-          <ServiceCard icon={Hammer} title="Carpentry" desc="Furniture repair, custom woodwork, door & window fitting" color="text-orange-500" />
+          <ServiceCard onClick={() => navigate("/customer-login")} icon={Zap} title="Electrical" desc="Wiring, repairs, installations & safety checks by certified electricians" color="text-amber-500" />
+          <ServiceCard onClick={() => navigate("/customer-login")} icon={Wrench} title="Plumbing" desc="Leak fixes, pipe fitting, bathroom installations & drain cleaning" color="text-blue-500" />
+          <ServiceCard onClick={() => navigate("/customer-login")} icon={Sparkles} title="Cleaning" desc="Deep cleaning, regular maintenance & move-in/move-out cleaning" color="text-teal-500" />
+          <ServiceCard onClick={() => navigate("/customer-login")} icon={Paintbrush} title="Painting" desc="Interior & exterior painting, texture finishes & waterproofing" color="text-rose-500" />
+          <ServiceCard onClick={() => navigate("/customer-login")} icon={Wind} title="AC & Appliance" desc="AC servicing, refrigerator, washing machine & appliance repair" color="text-cyan-500" />
+          <ServiceCard onClick={() => navigate("/customer-login")} icon={Hammer} title="Carpentry" desc="Furniture repair, custom woodwork, door & window fitting" color="text-orange-500" />
         </div>
       </section>
 

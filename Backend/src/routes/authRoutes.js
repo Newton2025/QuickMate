@@ -3,9 +3,7 @@ const authController = require('../controllers/authController');
 
 const router = express.Router();
 
-router.post('/send-otp', authController.sendOtp);
-router.post('/verify-otp', authController.verifyOtp);
-router.post('/send-email-otp', authController.sendEmailOtp);
-router.post('/verify-email-otp', authController.verifyEmailOtp);
+router.post('/signup', authController.signup);
+router.post('/login', authController.login);
 
 module.exports = router;

@@ -52,7 +52,7 @@ export default function Welcome() {
               ))}
             </div>
             <Link
-              to="/customer-signup"
+              to={isLogin ? "/customer-login" : "/customer-signup"}
               className="mt-6 block text-center py-3 rounded-xl bg-primary text-primary-foreground font-semibold hover:opacity-90"
             >
               {isLogin ? "Login as Customer" : "Continue as Customer"}

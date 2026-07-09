@@ -17,8 +17,10 @@ function partnerJobStatus(status: string): JobStatus {
       return "new";
     case "accepted":
       return "accepted";
-    case "in_progress":
+    case "on_the_way":
       return "ongoing";
+    case "in_progress":
+      return "active";
     case "completed":
       return "completed";
     case "cancelled":
@@ -35,6 +37,7 @@ function customerBookingStatus(
     case "pending":
     case "accepted":
       return "upcoming";
+    case "on_the_way":
     case "in_progress":
       return "in_progress";
     case "completed":
@@ -80,9 +83,11 @@ export function mapBookingToJob(b: ApiBooking): Job {
     about: ["Verified customer", "Secure payment via QuickMate"],
     notes: b.notes || "Follow standard safety guidelines for this service.",
     status: partnerJobStatus(b.status),
-    // AI: customer coordinates for LiveMap
-    customerLat: b.lat ?? undefined,
-    customerLng: b.lng ?? undefined,
+    // Pass through location fields (P2 style)
+    userLat: b.user_lat ?? null,
+    userLng: b.user_lng ?? null,
+    partnerLat: b.partner_lat ?? null,
+    partnerLng: b.partner_lng ?? null,
   };
 }
 
@@ -101,5 +106,7 @@ export function mapBookingToCustomerBooking(b: ApiBooking): Booking {
       rating: b.partner?.rating || 0,
     },
     price: b.amount || 0,
+    start_otp: b.start_otp,
+    complete_otp: b.complete_otp,
   };
 }

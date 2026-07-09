@@ -42,7 +42,8 @@ function listMine(req, res, next) {
 
 function accept(req, res, next) {
   try {
-    const booking = bookingService.acceptBooking(req.params.id, req.user.id);
+    const { lat, lng } = req.body || {};
+    const booking = bookingService.acceptBooking(req.params.id, req.user.id, lat, lng);
     sendSuccess(res, booking);
   } catch (err) {
     next(err);
@@ -58,9 +59,19 @@ function reject(req, res, next) {
   }
 }
 
+function navigate(req, res, next) {
+  try {
+    const booking = bookingService.navigateBooking(req.params.id, req.user.id);
+    sendSuccess(res, booking);
+  } catch (err) {
+    next(err);
+  }
+}
+
 function start(req, res, next) {
   try {
-    const booking = bookingService.startBooking(req.params.id, req.user.id);
+    const { otp } = req.body;
+    const booking = bookingService.startBooking(req.params.id, req.user.id, otp);
     sendSuccess(res, booking);
   } catch (err) {
     next(err);
@@ -69,7 +80,8 @@ function start(req, res, next) {
 
 function complete(req, res, next) {
   try {
-    const booking = bookingService.completeBooking(req.params.id, req.user.id);
+    const { otp } = req.body;
+    const booking = bookingService.completeBooking(req.params.id, req.user.id, otp);
     sendSuccess(res, booking);
   } catch (err) {
     next(err);
@@ -81,6 +93,28 @@ function updateLocation(req, res, next) {
     const { lat, lng } = req.body;
     bookingService.updatePartnerLocation(req.user.id, lat, lng);
     sendSuccess(res, { lat, lng });
+  } catch (err) {
+    next(err);
+  }
+}
+
+function updateBookingLocation(req, res, next) {
+  try {
+    const { lat, lng } = req.body;
+    if (lat == null || lng == null) {
+      return sendSuccess(res, { error: 'lat and lng are required' }, 400);
+    }
+    const result = bookingService.updateBookingLocation(req.params.id, req.user.id, lat, lng);
+    sendSuccess(res, result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+function getBookingLive(req, res, next) {
+  try {
+    const data = bookingService.getBookingLive(req.params.id);
+    sendSuccess(res, data);
   } catch (err) {
     next(err);
   }
@@ -101,8 +135,11 @@ module.exports = {
   listMine,
   accept,
   reject,
+  navigate,
   start,
   complete,
   cancel,
   updateLocation,
+  updateBookingLocation,
+  getBookingLive,
 };

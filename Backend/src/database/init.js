@@ -1,6 +1,16 @@
 const { db } = require('./db');
 
 const TABLES = `
+CREATE TABLE IF NOT EXISTS admins (
+  id          TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+  email       TEXT UNIQUE NOT NULL,
+  password    TEXT NOT NULL,
+  name        TEXT,
+  is_active   INTEGER NOT NULL DEFAULT 1,
+  created_at  DATETIME NOT NULL DEFAULT (datetime('now')),
+  updated_at  DATETIME NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS service_categories (
   id          TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
   name        TEXT NOT NULL,
@@ -12,9 +22,10 @@ CREATE TABLE IF NOT EXISTS service_categories (
 
 CREATE TABLE IF NOT EXISTS customers (
   id              TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  phone           TEXT UNIQUE NOT NULL,
+  email           TEXT UNIQUE NOT NULL,
+  password        TEXT NOT NULL,
+  phone           TEXT,
   name            TEXT,
-  email           TEXT,
   avatar          TEXT,
   default_address TEXT,
   default_lat     REAL,
@@ -29,9 +40,10 @@ CREATE TABLE IF NOT EXISTS customers (
 
 CREATE TABLE IF NOT EXISTS partners (
   id               TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  phone            TEXT UNIQUE NOT NULL,
+  email            TEXT UNIQUE NOT NULL,
+  password         TEXT NOT NULL,
+  phone            TEXT,
   name             TEXT,
-  email            TEXT,
   avatar           TEXT,
   bio              TEXT,
   service_category TEXT,
@@ -97,19 +109,38 @@ CREATE TABLE IF NOT EXISTS partner_documents (
   created_at          DATETIME NOT NULL DEFAULT (datetime('now')),
   updated_at          DATETIME NOT NULL DEFAULT (datetime('now'))
 );
+`;
 
-CREATE TABLE IF NOT EXISTS email_otps (
-  id         TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
-  email      TEXT NOT NULL,
-  otp        TEXT NOT NULL,
-  role       TEXT NOT NULL,
-  expires_at DATETIME NOT NULL,
-  used       INTEGER NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT (datetime('now'))
+const LOCATION_TABLE = `
+CREATE TABLE IF NOT EXISTS location_updates (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id  TEXT NOT NULL REFERENCES bookings(id),
+  partner_id  TEXT NOT NULL REFERENCES partners(id),
+  lat         REAL NOT NULL,
+  lng         REAL NOT NULL,
+  created_at  DATETIME NOT NULL DEFAULT (datetime('now'))
+);
+`;
+
+const MESSAGES_TABLE = `
+CREATE TABLE IF NOT EXISTS messages (
+  id          TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
+  booking_id  TEXT NOT NULL REFERENCES bookings(id),
+  sender_id   TEXT NOT NULL,
+  sender_role TEXT NOT NULL CHECK (sender_role IN ('customer', 'partner')),
+  body        TEXT NOT NULL,
+  created_at  DATETIME NOT NULL DEFAULT (datetime('now'))
 );
 `;
 
 const TRIGGERS = `
+CREATE TRIGGER IF NOT EXISTS admins_updated_at
+AFTER UPDATE ON admins
+FOR EACH ROW
+BEGIN
+  UPDATE admins SET updated_at = datetime('now') WHERE id = OLD.id;
+END;
+
 CREATE TRIGGER IF NOT EXISTS customers_updated_at
 AFTER UPDATE ON customers
 FOR EACH ROW
@@ -148,22 +179,27 @@ const SEED_CATEGORIES = [
   { name: 'Painting', description: 'Interior and exterior painting', icon: 'paintbrush' },
 ];
 
-const PARTNER_MIGRATIONS = [
-  { column: 'gender', definition: 'TEXT' },
-  { column: 'date_of_birth', definition: 'TEXT' },
-  { column: 'address', definition: 'TEXT' },
-  { column: 'service_radius', definition: 'TEXT' },
-  { column: 'service_charges', definition: 'TEXT' },
-  { column: 'languages', definition: 'TEXT' },
+const BOOKING_MIGRATIONS = [
+  { column: 'user_lat', definition: 'REAL' },
+  { column: 'user_lng', definition: 'REAL' },
+  { column: 'partner_lat', definition: 'REAL' },
+  { column: 'partner_lng', definition: 'REAL' },
+  { column: 'partner_updated_at', definition: 'DATETIME' },
+  { column: 'start_otp', definition: 'TEXT' },
+  { column: 'complete_otp', definition: 'TEXT' },
 ];
 
-function migratePartnerColumns() {
-  const existing = db.prepare('PRAGMA table_info(partners)').all();
+const PARTNER_DOC_MIGRATIONS = [
+  { column: 'public_id', definition: 'TEXT' },
+];
+
+function migrateColumns(table, migrations) {
+  const existing = db.prepare(`PRAGMA table_info(${table})`).all();
   const names = new Set(existing.map((c) => c.name));
 
-  for (const { column, definition } of PARTNER_MIGRATIONS) {
+  for (const { column, definition } of migrations) {
     if (!names.has(column)) {
-      db.exec(`ALTER TABLE partners ADD COLUMN ${column} ${definition}`);
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
   }
 }
@@ -185,11 +221,48 @@ function seedServiceCategories() {
   seedMany(SEED_CATEGORIES);
 }
 
+function cleanDatabase() {
+  const tables = [
+    'location_updates',
+    'messages',
+    'reviews',
+    'partner_documents',
+    'bookings',
+    'partners',
+    'customers',
+  ];
+
+  const clean = db.transaction(() => {
+    for (const table of tables) {
+      try {
+        db.exec(`DELETE FROM ${table}`);
+      } catch {
+        // Table may not exist yet, skip
+      }
+    }
+  });
+
+  clean();
+  return tables;
+}
+
 function initializeDatabase() {
   db.exec(TABLES);
+  db.exec(LOCATION_TABLE);
+  db.exec(MESSAGES_TABLE);
   db.exec(TRIGGERS);
-  migratePartnerColumns();
+  
+  // Seed default admin if none exists
+  const adminCount = db.prepare('SELECT count(*) as count FROM admins').get().count;
+  if (adminCount === 0) {
+    const bcrypt = require('bcryptjs');
+    const hash = bcrypt.hashSync('admin123', 10);
+    db.prepare('INSERT INTO admins (email, password, name) VALUES (?, ?, ?)').run('admin@quickmate.com', hash, 'Super Admin');
+    console.log('Seeded default admin: admin@quickmate.com / admin123');
+  }
+  migrateColumns('bookings', BOOKING_MIGRATIONS);
+  migrateColumns('partner_documents', PARTNER_DOC_MIGRATIONS);
   seedServiceCategories();
 }
 
-module.exports = { initializeDatabase };
+module.exports = { initializeDatabase, cleanDatabase };

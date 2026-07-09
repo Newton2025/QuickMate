@@ -11,13 +11,13 @@ function authMiddleware(req, res, next) {
     const token = header.slice(7);
     const payload = verifyToken(token);
 
-    if (!payload.id || !payload.phone || !payload.role) {
+    if (!payload.id || !payload.role || !payload.email) {
       throw new AppError('Invalid token payload', 401, 'INVALID_TOKEN');
     }
 
     req.user = {
       id: payload.id,
-      phone: payload.phone,
+      email: payload.email,
       role: payload.role,
     };
 

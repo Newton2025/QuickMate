@@ -1,39 +1,31 @@
 const { AppError } = require('./response');
 
-const E164_REGEX = /^\+[1-9]\d{6,14}$/;
-const VALID_ROLES = ['customer', 'partner'];
+const VALID_ROLES = ['customer', 'partner', 'admin'];
 const BOOKING_STATUSES = ['pending', 'accepted', 'in_progress', 'completed', 'cancelled'];
 const PAYMENT_STATUSES = ['unpaid', 'paid', 'refunded'];
-const DOCUMENT_TYPES = ['id_proof', 'certification', 'address_proof'];
+const DOCUMENT_TYPES = ['aadhaar_front', 'aadhaar_back', 'pan_card', 'selfie'];
 
-function assertPhone(phone) {
-  if (!phone || typeof phone !== 'string' || !E164_REGEX.test(phone.trim())) {
-    throw new AppError('Phone must be in E.164 format (e.g. +919999999999)', 400, 'INVALID_PHONE');
-  }
-  return phone.trim();
-}
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_REGEX = /^[^\s@]+@(gmail\.com|yahoo\.com|yahoo\.in|outlook\.com|hotmail\.com|live\.com|rediffmail\.com|icloud\.com|quickmate\.com)$/i;
 
 function assertEmail(email) {
   if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim().toLowerCase())) {
-    throw new AppError('Please enter a valid email address', 400, 'INVALID_EMAIL');
+    throw new AppError('Please enter a valid email address from a supported provider (e.g., @gmail.com, @yahoo.com, @outlook.com)', 400, 'INVALID_EMAIL');
   }
   return email.trim().toLowerCase();
 }
 
-function assertRole(role) {
-  if (!role || !VALID_ROLES.includes(role)) {
-    throw new AppError('Role must be "customer" or "partner"', 400, 'INVALID_ROLE');
+function assertPassword(password) {
+  if (!password || typeof password !== 'string' || password.length < 6) {
+    throw new AppError('Password must be at least 6 characters', 400, 'INVALID_PASSWORD');
   }
-  return role;
+  return password;
 }
 
-function assertOtp(otp) {
-  if (!otp || typeof otp !== 'string' || !/^\d{4,8}$/.test(otp.trim())) {
-    throw new AppError('OTP must be 4–8 digits', 400, 'INVALID_OTP');
+function assertRole(role) {
+  if (!role || !VALID_ROLES.includes(role)) {
+    throw new AppError(`Role must be one of: ${VALID_ROLES.join(', ')}`, 400, 'INVALID_ROLE');
   }
-  return otp.trim();
+  return role;
 }
 
 function assertRating(rating) {
@@ -55,10 +47,9 @@ function pickAllowedFields(body, allowed) {
 }
 
 module.exports = {
-  assertPhone,
   assertEmail,
+  assertPassword,
   assertRole,
-  assertOtp,
   assertRating,
   pickAllowedFields,
   BOOKING_STATUSES,

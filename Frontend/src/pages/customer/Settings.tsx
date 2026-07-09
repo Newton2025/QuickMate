@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
 import { updateCustomerProfile, ApiError } from "@/lib/api";
+import LiveMap from "@/components/LiveMap";
+import LocationPickerModal from "@/components/LocationPickerModal";
 
 function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -14,7 +16,8 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean
 
 export default function Settings() {
   const navigate = useNavigate();
-  const { user, logout, updateUser } = useAuth();
+  const { user, location, logout, updateUser } = useAuth();
+  const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [profile, setProfile] = useState({
     name: "",
     email: "",
@@ -55,7 +58,7 @@ export default function Settings() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-7xl w-full mx-auto space-y-6">
       <div><h1 className="text-2xl font-bold">Settings</h1><p className="text-sm text-muted-foreground">Manage your profile and preferences.</p></div>
 
       <section className="bg-card border border-border rounded-2xl p-5">
@@ -86,6 +89,34 @@ export default function Settings() {
         </button>
       </section>
 
+      {/* Location Section */}
+      <section className="bg-card border border-border rounded-2xl p-5">
+        <div className="flex items-start justify-between mb-4">
+          <div>
+            <h2 className="font-semibold">Your Location</h2>
+            <p className="text-sm text-muted-foreground mt-0.5 truncate max-w-[250px] md:max-w-none">
+              {location?.address || "Select a location"}
+            </p>
+          </div>
+          <button 
+            onClick={() => setLocationModalOpen(true)}
+            className="text-primary text-[13px] font-bold hover:bg-primary/10 px-4 py-1.5 rounded-full transition-colors"
+          >
+            Change
+          </button>
+        </div>
+        
+        <div className="relative w-full h-[240px] bg-[#f8fafc] rounded-xl overflow-hidden border border-border/60">
+           <LiveMap 
+             userLatLng={location ? [location.lat, location.lng] : null} 
+             partnerLatLng={null} 
+             showRecenter={false} 
+             zoomControl={false}
+             className="w-full h-full border-0" 
+           />
+        </div>
+      </section>
+
       <section className="bg-card border border-border rounded-2xl p-5">
         <h2 className="font-semibold mb-4">Notifications</h2>
         {([["email", "Email notifications"], ["sms", "SMS notifications"], ["push", "Push notifications"], ["offers", "Promotional offers"]] as const).map(([k, l]) => (
@@ -102,6 +133,8 @@ export default function Settings() {
         <button onClick={() => { logout(); toast.success("Logged out"); navigate("/"); }}
           className="mt-3 px-4 py-2 rounded-lg border border-destructive text-destructive text-sm font-semibold">Logout</button>
       </section>
+      
+      <LocationPickerModal open={locationModalOpen} onOpenChange={setLocationModalOpen} />
     </div>
   );
 }

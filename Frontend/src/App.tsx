@@ -8,10 +8,19 @@ import { PartnerLayout } from "@/layouts/PartnerLayout";
 // Auth guard
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 
+// Admin
+import { AdminLayout } from "@/layouts/AdminLayout";
+import AdminLogin from "@/pages/admin/AdminLogin";
+import AdminDashboard from "@/pages/admin/AdminDashboard";
+import AdminPartners from "@/pages/admin/AdminPartners";
+import AdminCustomers from "@/pages/admin/AdminCustomers";
+import AdminBookings from "@/pages/admin/AdminBookings";
+
 // Public pages
 import Index from "@/pages/Index";
 import Welcome from "@/pages/Welcome";
 import CustomerSignup from "@/pages/CustomerSignup";
+import CustomerLogin from "@/pages/CustomerLogin";
 import PartnerSignup from "@/pages/PartnerSignup";
 import PartnerLogin from "@/pages/PartnerLogin";
 
@@ -24,6 +33,8 @@ import Addresses from "@/pages/customer/Addresses";
 import Payments from "@/pages/customer/Payments";
 import CustomerSupport from "@/pages/customer/Support";
 import CustomerSettings from "@/pages/customer/Settings";
+import TrackBooking from "@/pages/customer/TrackBooking";
+import ServiceCategoryPage from "@/pages/customer/ServiceCategory";
 
 // Partner pages
 import Dashboard from "@/pages/partner/Dashboard";
@@ -37,6 +48,7 @@ import Reviews from "@/pages/partner/Reviews";
 import PartnerSupport from "@/pages/partner/Support";
 import PartnerSettings from "@/pages/partner/Settings";
 import JobDetail from "@/pages/partner/JobDetail";
+import PartnerMessages from "@/pages/partner/Messages";
 
 export default function App() {
   return (
@@ -47,8 +59,25 @@ export default function App() {
         <Route path="/" element={<Index />} />
         <Route path="/welcome" element={<Welcome />} />
         <Route path="/customer-signup" element={<CustomerSignup />} />
+        <Route path="/customer-login" element={<CustomerLogin />} />
         <Route path="/partner-signup" element={<PartnerSignup />} />
         <Route path="/partner-login" element={<PartnerLogin />} />
+        <Route path="/admin-login" element={<AdminLogin />} />
+
+        {/* Admin (protected) */}
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute type="admin">
+              <AdminLayout />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<AdminDashboard />} />
+          <Route path="partners" element={<AdminPartners />} />
+          <Route path="customers" element={<AdminCustomers />} />
+          <Route path="bookings" element={<AdminBookings />} />
+        </Route>
 
         {/* Customer (protected) */}
         <Route
@@ -67,6 +96,8 @@ export default function App() {
           <Route path="payments" element={<Payments />} />
           <Route path="support" element={<CustomerSupport />} />
           <Route path="settings" element={<CustomerSettings />} />
+          <Route path="track/:id" element={<TrackBooking />} />
+          <Route path="service/:categoryId" element={<ServiceCategoryPage />} />
         </Route>
 
         {/* Partner (protected) */}
@@ -81,6 +112,7 @@ export default function App() {
           <Route index element={<Dashboard />} />
           <Route path="job-requests" element={<JobRequests />} />
           <Route path="my-jobs" element={<MyJobs />} />
+          <Route path="messages" element={<PartnerMessages />} />
           <Route path="earnings" element={<Earnings />} />
           <Route path="profile" element={<Profile />} />
           <Route path="documents" element={<Documents />} />

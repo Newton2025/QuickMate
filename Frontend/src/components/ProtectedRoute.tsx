@@ -3,14 +3,14 @@ import type { ReactNode } from "react";
 import { useAuth } from "@/context/AuthContext";
 
 interface ProtectedRouteProps {
-  type: "customer" | "partner";
+  type: "customer" | "partner" | "admin";
   children: ReactNode;
 }
 
 export function ProtectedRoute({ type, children }: ProtectedRouteProps) {
   const location = useLocation();
   const { isAuthenticated, isLoading, role } = useAuth();
-  const redirectTo = type === "customer" ? "/customer-signup" : "/partner-login";
+  const redirectTo = type === "customer" ? "/customer-login" : type === "partner" ? "/partner-login" : "/admin-login";
 
   if (isLoading) {
     return (

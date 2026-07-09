@@ -1,15 +1,11 @@
-import { useEffect, useState, lazy, Suspense } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Briefcase, Clock, CheckCircle2, Star, Zap, Wrench, Fan, Lightbulb, Shield, MapPin, User, Radio } from "lucide-react";
+import { Briefcase, Clock, CheckCircle2, Star, Zap, Wrench, Fan, Lightbulb, Shield, MapPin, User } from "lucide-react";
 import { toast } from "sonner";
 import { StatCard, Card } from "@/layouts/PartnerLayout";
 import { useJobs, acceptJob } from "@/lib/partner-store";
 import { useAuth } from "@/context/AuthContext";
 import { getPaymentTransactions, ApiError } from "@/lib/api";
-import { useLocationTracker } from "@/lib/useLocationTracker";
-import { useWebSocket, type WsEvent } from "@/lib/useWebSocket";
-
-const LiveMap = lazy(() => import("@/components/LiveMap"));
 
 const iconMap = { zap: Zap, wrench: Wrench, fan: Fan, lightbulb: Lightbulb, shield: Shield };
 
@@ -19,33 +15,6 @@ export default function Dashboard() {
   const newJobs = jobs.filter((j) => j.status === "new").slice(0, 4);
   const navigate = useNavigate();
   const [earnings, setEarnings] = useState(0);
-
-  // AI: Location tracking
-  const { position, isTracking, startTracking, stopTracking } = useLocationTracker({
-    enabled: false,
-    intervalMs: 15000,
-    sendToApi: true,
-  });
-
-  // AI: WebSocket for real-time job notifications
-  const { isConnected } = useWebSocket({
-    rooms: user?.id ? [`partner:${user.id}`] : [],
-    autoConnect: !!user?.id,
-    onMessage: (event: WsEvent) => {
-      if (event.type === "job_assigned") {
-        toast.info("🔔 New job assigned to you!", {
-          action: {
-            label: "View",
-            onClick: () => navigate(`/partner/job/${event.booking_id}`),
-          },
-        });
-        refresh();
-      } else if (event.type === "job_accepted") {
-        toast.success("Job has been accepted!");
-        refresh();
-      }
-    },
-  });
 
   useEffect(() => {
     getPaymentTransactions()
@@ -71,23 +40,6 @@ export default function Dashboard() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground -mt-2">Ready to work and earn more today?</p>
-        <div className="flex items-center gap-2">
-          {/* AI: Live location toggle */}
-          <button
-            onClick={() => isTracking ? stopTracking() : startTracking()}
-            className={`text-xs px-3 py-1.5 rounded-lg font-medium flex items-center gap-1.5 transition-all ${
-              isTracking
-                ? "bg-primary/10 text-primary border border-primary/30"
-                : "bg-muted text-muted-foreground border border-border"
-            }`}
-          >
-            <Radio className={`w-3 h-3 ${isTracking ? "animate-pulse" : ""}`} />
-            {isTracking ? "Live" : "Go Live"}
-          </button>
-          {/* AI: Connection status */}
-          <div className={`w-2 h-2 rounded-full ${isConnected ? "bg-emerald-500" : "bg-amber-500"}`}
-            title={isConnected ? "AI Connected" : "AI Disconnected"} />
-        </div>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -152,32 +104,6 @@ export default function Dashboard() {
             <p className="text-2xl font-bold">₹{earnings}</p>
             <p className="text-xs text-muted-foreground mt-1">From completed paid jobs</p>
           </Card>
-
-          {/* AI: Location status */}
-          {isTracking && position && (
-            <Card className="bg-accent/30 border-primary/20">
-              <div className="flex items-center gap-2 mb-1">
-                <Radio className="w-4 h-4 text-primary animate-pulse" />
-                <h3 className="font-semibold text-sm">Live Location Active</h3>
-              </div>
-              <p className="text-[11px] text-muted-foreground mb-3">
-                Sharing your location with customers
-              </p>
-              <Suspense fallback={<div className="h-48 rounded-xl bg-accent/20 animate-pulse" />}>
-                <LiveMap
-                  markers={[{
-                    id: "me",
-                    latitude: position.latitude,
-                    longitude: position.longitude,
-                    type: "me",
-                    label: "Your Location",
-                  }]}
-                  height="200px"
-                  zoom={15}
-                />
-              </Suspense>
-            </Card>
-          )}
         </div>
       </div>
     </div>

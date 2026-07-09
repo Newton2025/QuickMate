@@ -1,4 +1,4 @@
-import { useEffect, useState, lazy, Suspense } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -7,85 +7,12 @@ import {
   Zap, Wrench, Fan, Lightbulb, Shield, Star,
 } from "lucide-react";
 import { PageHeader, Card } from "@/layouts/PartnerLayout";
-import { useJob, acceptJob, rejectJob, startJob, completeJob, setJobOtp, generateOtp } from "@/lib/partner-store";
+import { useJob, acceptJob, rejectJob, navigateJob, startJob, completeJob, setJobOtp, generateOtp } from "@/lib/partner-store";
 import { ApiError } from "@/lib/api";
-import { useLocationTracker } from "@/lib/useLocationTracker";
-import { getRoute, type RouteData } from "@/lib/aiApi";
-import { useWebSocket, type WsEvent } from "@/lib/useWebSocket";
-
-const LiveMap = lazy(() => import("@/components/LiveMap"));
 
 const iconMap = { zap: Zap, wrench: Wrench, fan: Fan, lightbulb: Lightbulb, shield: Shield };
 
-function MapFallback() {
-  return (
-    <div className="w-full h-64 lg:h-80 rounded-xl bg-accent/20 border border-border flex items-center justify-center">
-      <div className="text-sm text-muted-foreground animate-pulse">Loading map…</div>
-    </div>
-  );
-}
-
-function JobMap({
-  partnerLat,
-  partnerLng,
-  customerLat,
-  customerLng,
-  routeData,
-}: {
-  partnerLat?: number;
-  partnerLng?: number;
-  customerLat?: number;
-  customerLng?: number;
-  routeData?: RouteData | null;
-}) {
-  const markers = [];
-
-  if (partnerLat != null && partnerLng != null) {
-    markers.push({
-      id: "partner",
-      latitude: partnerLat,
-      longitude: partnerLng,
-      type: "me" as const,
-      label: "You",
-    });
-  }
-
-  if (customerLat != null && customerLng != null) {
-    markers.push({
-      id: "customer",
-      latitude: customerLat,
-      longitude: customerLng,
-      type: "customer" as const,
-      label: "Customer",
-    });
-  }
-
-  return (
-    <Suspense fallback={<MapFallback />}>
-      <LiveMap
-        markers={markers}
-        routeGeometry={routeData?.geometry}
-        etaMin={routeData?.duration_min}
-        distanceKm={routeData?.distance_km}
-        height="320px"
-      />
-    </Suspense>
-  );
-}
-
 function NewView({ job, Icon, onAccept, onReject }: { job: any; Icon: any; onAccept: () => void; onReject: () => void }) {
-  const { position } = useLocationTracker({ enabled: true, sendToApi: false });
-  const [routeData, setRouteData] = useState<RouteData | null>(null);
-
-  // Fetch route when we have partner position
-  useEffect(() => {
-    if (position && job.customerLat && job.customerLng) {
-      getRoute(position.latitude, position.longitude, job.customerLat, job.customerLng)
-        .then(setRouteData)
-        .catch(() => {});
-    }
-  }, [position?.latitude, position?.longitude, job.customerLat, job.customerLng]);
-
   return (
     <div className="grid lg:grid-cols-[1fr_320px] gap-6">
       <div className="space-y-4">
@@ -115,18 +42,7 @@ function NewView({ job, Icon, onAccept, onReject }: { job: any; Icon: any; onAcc
         <Card>
           <h3 className="font-semibold mb-2 flex items-center gap-2"><MapPin className="w-4 h-4 text-primary" />Address</h3>
           <p className="text-sm">{job.address}</p>
-          <p className="text-xs text-muted-foreground mt-1">
-            {routeData ? `${routeData.distance_km.toFixed(1)} km away • ~${Math.round(routeData.duration_min)} min` : `${job.distanceKm} km away`}
-          </p>
-          <div className="mt-3">
-            <JobMap
-              partnerLat={position?.latitude}
-              partnerLng={position?.longitude}
-              customerLat={job.customerLat}
-              customerLng={job.customerLng}
-              routeData={routeData}
-            />
-          </div>
+          <p className="text-xs text-muted-foreground mt-1">{job.distanceKm} km away</p>
         </Card>
       </div>
 
@@ -184,17 +100,6 @@ function NewView({ job, Icon, onAccept, onReject }: { job: any; Icon: any; onAcc
 
 function AcceptedView({ job }: { job: any }) {
   const navigate = useNavigate();
-  const { position } = useLocationTracker({ enabled: true, sendToApi: true });
-  const [routeData, setRouteData] = useState<RouteData | null>(null);
-
-  // Live route updates
-  useEffect(() => {
-    if (position && job.customerLat && job.customerLng) {
-      getRoute(position.latitude, position.longitude, job.customerLat, job.customerLng)
-        .then(setRouteData)
-        .catch(() => {});
-    }
-  }, [position?.latitude, position?.longitude, job.customerLat, job.customerLng]);
 
   return (
     <div className="space-y-4">
@@ -213,32 +118,22 @@ function AcceptedView({ job }: { job: any }) {
           <div className="flex justify-between items-start mb-3">
             <h3 className="font-semibold">Navigate to Customer</h3>
             <div className="flex gap-3 text-xs">
-              <span><span className="text-muted-foreground">ETA: </span><span className="font-semibold">{routeData ? `${Math.round(routeData.duration_min)} min` : `${job.etaMin} min`}</span></span>
-              <span><span className="text-muted-foreground">Distance: </span><span className="font-semibold">{routeData ? `${routeData.distance_km.toFixed(1)} km` : `${job.distanceKm} km`}</span></span>
+              <span><span className="text-muted-foreground">Distance: </span><span className="font-semibold">{job.distanceKm} km</span></span>
             </div>
           </div>
-          <JobMap
-            partnerLat={position?.latitude}
-            partnerLng={position?.longitude}
-            customerLat={job.customerLat}
-            customerLng={job.customerLng}
-            routeData={routeData}
-          />
-          <div className="mt-4">
-            <p className="font-medium text-sm mb-2">Customer Location</p>
-            <p className="text-sm text-muted-foreground">{job.address}</p>
+          <div className="p-4 bg-accent/30 rounded-xl flex items-center gap-3">
+            <MapPin className="w-5 h-5 text-primary shrink-0" />
+            <div>
+              <p className="font-medium text-sm">Customer Location</p>
+              <p className="text-sm text-muted-foreground">{job.address}</p>
+            </div>
           </div>
         </Card>
 
         <div className="space-y-4">
           <Card className="border-primary/40 bg-accent/30">
-            <h3 className="font-semibold text-sm flex items-center gap-2 mb-2"><ShieldCheck className="w-4 h-4 text-primary" />Share this OTP with Customer</h3>
-            <p className="text-xs text-muted-foreground mb-3">Tell this 4-digit OTP to the customer once you reach.</p>
-            <div className="flex gap-2 justify-center">
-              {(job.otp ?? "----").split("").map((d: string, i: number) => (
-                <div key={i} className="w-12 h-14 flex items-center justify-center text-2xl font-bold border-2 border-primary/40 rounded-lg bg-background text-primary">{d}</div>
-              ))}
-            </div>
+            <h3 className="font-semibold text-sm flex items-center gap-2 mb-2"><ShieldCheck className="w-4 h-4 text-primary" />Verification Required</h3>
+            <p className="text-xs text-muted-foreground">Ask the customer for their 4-digit Start OTP when you arrive to begin the job.</p>
           </Card>
 
           <Card>
@@ -256,8 +151,8 @@ function AcceptedView({ job }: { job: any }) {
             <p className="text-sm font-medium">{job.title}</p>
             <p className="text-xs text-muted-foreground mt-2">Estimated Earning</p>
             <p className="text-xl font-bold">₹{job.price}</p>
-            <button onClick={async () => { try { await startJob(job.id); toast(`Navigation started.`); window.location.reload(); } catch (e) { toast.error(e instanceof ApiError ? e.message : "Failed"); } }}
-              className="w-full mt-4 py-3 bg-primary text-primary-foreground rounded-lg font-semibold flex items-center justify-center gap-2">
+            <button onClick={async () => { try { await navigateJob(job.id); toast(`Navigation started.`); window.location.reload(); } catch (e) { toast.error(e instanceof ApiError ? e.message : "Failed"); } }}
+              className="w-full mt-4 py-3 bg-primary text-primary-foreground rounded-lg font-semibold flex items-center justify-center gap-2 hover:opacity-90">
               <Navigation className="w-4 h-4" /> Start Navigation
             </button>
             <button onClick={async () => { try { await rejectJob(job.id); toast("Job cancelled"); navigate("/partner/my-jobs"); } catch (e) { toast.error(e instanceof ApiError ? e.message : "Failed"); } }}
@@ -273,7 +168,7 @@ function AcceptedView({ job }: { job: any }) {
 
 function OngoingView({ job }: { job: any }) {
   const navigate = useNavigate();
-  const { position } = useLocationTracker({ enabled: true, sendToApi: true });
+  const [otp, setOtp] = useState("");
 
   return (
     <div className="space-y-4">
@@ -282,7 +177,7 @@ function OngoingView({ job }: { job: any }) {
           <CheckCircle2 className="w-6 h-6 text-primary" />
           <div>
             <p className="font-semibold">You have reached the customer location</p>
-            <p className="text-xs text-muted-foreground">Share the OTP below with the customer to verify yourself.</p>
+            <p className="text-xs text-muted-foreground">Ask the customer for the Start OTP to begin.</p>
           </div>
         </div>
       </Card>
@@ -291,40 +186,40 @@ function OngoingView({ job }: { job: any }) {
         <Card>
           <p className="font-medium text-sm mb-2">Customer Location</p>
           <p className="text-sm text-muted-foreground mb-3">{job.address}</p>
-          <JobMap
-            partnerLat={position?.latitude}
-            partnerLng={position?.longitude}
-            customerLat={job.customerLat}
-            customerLng={job.customerLng}
-          />
-          <div className="mt-3 p-3 bg-accent/40 rounded-lg">
+          <div className="p-3 bg-accent/40 rounded-lg">
             <p className="text-sm font-semibold text-primary">You have arrived</p>
             <p className="text-xs text-muted-foreground">Ready to start service</p>
           </div>
         </Card>
 
         <Card>
-          <h3 className="font-semibold flex items-center gap-2 mb-1"><ShieldCheck className="w-4 h-4 text-primary" />Share OTP with Customer</h3>
-          <p className="text-xs text-muted-foreground mb-3">Tell this 4-digit OTP to the customer.</p>
-          <div className="flex gap-2 justify-center my-4">
-            {(job.otp ?? "----").split("").map((d: string, i: number) => (
-              <div key={i} className="w-12 h-14 flex items-center justify-center text-2xl font-bold border-2 border-primary/40 rounded-lg bg-accent/30 text-primary">{d}</div>
-            ))}
+          <h3 className="font-semibold flex items-center gap-2 mb-1"><ShieldCheck className="w-4 h-4 text-primary" />Enter Start OTP</h3>
+          <p className="text-xs text-muted-foreground mb-3">Ask the customer for their 4-digit start OTP.</p>
+          <div className="flex justify-center my-4">
+            <input
+              type="text"
+              maxLength={4}
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+              placeholder="0000"
+              className="w-32 h-14 text-center text-2xl tracking-[0.5em] font-bold border-2 border-primary/40 rounded-lg bg-background text-primary focus:outline-none focus:border-primary"
+            />
           </div>
-          <div className="mt-4 pt-4 border-t border-border">
-            <p className="text-xs font-semibold mb-1">How it works?</p>
-            <ol className="text-xs text-muted-foreground space-y-1 list-decimal list-inside">
-              <li>Share the 4-digit OTP shown above with the customer.</li>
-              <li>Customer enters the OTP in their app to verify you.</li>
-              <li>Once confirmed, tap below to start the job.</li>
-            </ol>
-          </div>
-          <button onClick={async () => { try { await startJob(job.id); toast.success("Customer verified! Job started."); window.location.reload(); } catch (e) { toast.error(e instanceof ApiError ? e.message : "Failed"); } }}
+          <button onClick={async () => { 
+            if (otp.length !== 4) return toast.error("Please enter a valid 4-digit OTP");
+            try { 
+              await startJob(job.id, otp); 
+              toast.success("Customer verified! Job started."); 
+              window.location.reload(); 
+            } catch (e) { 
+              toast.error(e instanceof ApiError ? e.message : "Failed"); 
+            } 
+          }}
             className="w-full mt-4 py-3 bg-primary text-primary-foreground rounded-lg font-semibold">
-            Customer Verified & Start Job
+            Verify & Start Job
           </button>
           <button onClick={() => toast("Support contacted")} className="w-full mt-2 text-xs text-primary">
-            Customer can't verify? Contact Support
+            Customer doesn't have OTP? Contact Support
           </button>
         </Card>
       </div>
@@ -342,6 +237,7 @@ function OngoingView({ job }: { job: any }) {
 function ActiveView({ job }: { job: any }) {
   const navigate = useNavigate();
   const [seconds, setSeconds] = useState(0);
+  const [otp, setOtp] = useState("");
   useEffect(() => {
     const t = setInterval(() => setSeconds((s) => s + 1), 1000);
     return () => clearInterval(t);
@@ -393,8 +289,28 @@ function ActiveView({ job }: { job: any }) {
           </Card>
           <Card>
             <h3 className="font-semibold mb-2">Earning</h3>
-            <p className="text-2xl font-bold text-primary">₹{job.price}</p>
-            <button onClick={async () => { try { await completeJob(job.id); toast.success(`Job completed! ₹${job.price} added to your earnings.`); navigate("/partner/my-jobs"); } catch (e) { toast.error(e instanceof ApiError ? e.message : "Failed"); } }}
+            <p className="text-2xl font-bold text-primary mb-3">₹{job.price}</p>
+            <div className="pt-3 border-t border-border">
+              <p className="text-xs text-muted-foreground mb-2">Ask the customer for the Complete OTP</p>
+              <input
+                type="text"
+                maxLength={4}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
+                placeholder="0000"
+                className="w-full text-center text-xl tracking-[0.5em] font-bold border-2 border-border rounded-lg bg-background text-foreground py-2 focus:outline-none focus:border-primary"
+              />
+            </div>
+            <button onClick={async () => { 
+              if (otp.length !== 4) return toast.error("Please enter a valid 4-digit OTP");
+              try { 
+                await completeJob(job.id, otp); 
+                toast.success(`Job completed! ₹${job.price} added to your earnings.`); 
+                navigate("/partner/my-jobs"); 
+              } catch (e) { 
+                toast.error(e instanceof ApiError ? e.message : "Failed"); 
+              } 
+            }}
               className="w-full mt-4 py-3 bg-primary text-primary-foreground rounded-lg font-semibold flex items-center justify-center gap-2">
               <CheckCircle2 className="w-4 h-4" /> Complete Job
             </button>
@@ -430,17 +346,6 @@ export default function JobDetail() {
   const { id } = useParams<{ id: string }>();
   const { job, loading, refresh } = useJob(id!);
   const navigate = useNavigate();
-
-  // AI: WebSocket for live updates on this job
-  useWebSocket({
-    rooms: job ? [`job:${job.id}`] : [],
-    autoConnect: !!job,
-    onMessage: (event: WsEvent) => {
-      if (event.type === "job_accepted" || event.type === "job_completed") {
-        refresh();
-      }
-    },
-  });
 
   if (loading) {
     return <div className="text-center py-20 text-muted-foreground">Loading job…</div>;
